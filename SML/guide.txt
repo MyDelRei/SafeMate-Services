@@ -1,0 +1,6 @@
+Hey guys !!!!
+
+SML mean SafeMate ML this is our machine learning model: 
+- OCR 
+
+- Scam model

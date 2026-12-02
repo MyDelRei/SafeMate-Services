@@ -1,0 +1,3 @@
+Hey guys !!!!
+
+SMA mean SafeMate API this is our API service where we build modular arch with spring boot
