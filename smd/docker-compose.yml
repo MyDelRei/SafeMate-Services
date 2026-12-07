@@ -24,11 +24,16 @@ services:
     build: ../SML
     image: safemate-sml:local
     container_name: sml-dev
+    # All SML settings (DB user/password, auth, limits) come from SML's own config file
+    # (SML/Claude.md §7). The values below override it for the container.
+    env_file:
+      - path: ${HOME}/.safemate/sml.config
+        required: true
     environment:
-      OCR_DEVICE: cpu
-      LOG_LEVEL: INFO
-      # Auth database (SML/Claude.md §12). SML_DB_APP_PASSWORD comes from ~/.safemate/smd.config.
-      DATABASE_URL: postgresql://sml_app:${SML_DB_APP_PASSWORD:?run with --env-file ~/.safemate/smd.config}@postgres:5432/sml
+      SML_DB_HOST: postgres          # compose network name, not localhost
+      OCR_DEVICE: cpu                # no MPS/GPU in Docker on Mac
+      ANAKSOR_HOME: /app/models/ocr  # mounted below
+      SML_PASSWORD: ""               # client-side secret: the API only checks the DB hash
     depends_on:
       postgres:
         condition: service_healthy

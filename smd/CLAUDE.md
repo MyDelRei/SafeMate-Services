@@ -432,9 +432,10 @@ Every username, password and URL SMD uses lives in **one file**, never in the re
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | SMD's Postgres (`sma`) |
 | `SMD_ADMIN_USERNAME`, `SMD_ADMIN_PASSWORD` | First back office admin (§14); may be empty after the first start |
 | `SML_BASE_URL`, `SML_USERNAME`, `SML_PASSWORD` | SML API and its service account (§16) |
-| `SML_DB_APP_PASSWORD` | Docker Compose only (SML container's DB role) |
 | `SMD_STORAGE_ROOT`, `SMD_COOKIE_SECURE` | Upload folder; Secure cookie behind HTTPS |
 
+- SML's own settings (its database role, auth, OCR) are **not** here: they live in `~/.safemate/sml.config`
+  (SML/Claude.md §7), which the `sml` compose service loads with `env_file`.
 - Format `KEY=VALUE` so **one** file serves all three readers: Spring Boot (`spring.config.import`),
   Docker Compose (`--env-file`) and the shell (`set -a; . ~/.safemate/smd.config; set +a`).
 - Another location: set `SMD_CONFIG=/path/to/file`. Environment variables with the same name override the file.

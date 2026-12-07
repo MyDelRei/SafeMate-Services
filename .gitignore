@@ -66,11 +66,25 @@ dist/
 # =====================================================================
 
 # Secrets (ALL apps): never commit .env or *.config, keep .env.example
-# SMD settings live outside the repo in ~/.safemate/smd.config (smd/CLAUDE.md §10)
+# Settings live outside the repo: ~/.safemate/smd.config (smd/CLAUDE.md §10)
+#                                 ~/.safemate/sml.config (SML/Claude.md §7)
 .env
 .env.*
 !.env.example
 *.config
+
+# Keys / certificates / keystores
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Database dumps (contain users, sessions, audit rows)
+*.dump
+*.backup
+*.sql.gz
 
 # OCR / scam model weights (large, downloaded separately — see SML/Claude.md §7)
 SML/models/
@@ -83,8 +97,10 @@ SML/models/
 SML/results/
 
 # =====================================================================
-# OS / editors
+# OS / editors / local tools
 # =====================================================================
+# Claude Code: personal permissions (shared .claude/settings.json may be committed)
+.claude/settings.local.json
 .DS_Store
 Thumbs.db
 .idea/

@@ -1,0 +1,28 @@
+# Only requirements.txt and app/ are needed to build the image (Claude.md §10).
+
+# Secrets: settings come from ~/.safemate/sml.config via env_file, never baked in
+.env
+.env.*
+*.config
+
+# OCR weights are mounted read-only at run time, not copied
+models/
+
+# Local / dev only
+.venv/
+venv/
+results/
+tests/
+notebooks/
+scripts/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.git/
+.gitignore
+*.md
+guide.txt
+Dockerfile
+.dockerignore
