@@ -1,0 +1,178 @@
+REST CONNECTOR GUIDE
+====================
+
+How SMD calls other HTTP services. Code: src/main/java/com/aub/smd/rest/api/ (CLAUDE.md §16).
+
+Rule: every outbound HTTP call goes through RestConnector. Never build a RestClient, WebClient,
+HttpClient or HttpURLConnection yourself. Only the module that owns a remote service calls it
+(SML -> sml module). Other modules call that module's api/, not the connector.
+
+
+1. THE PIECES
+-------------
+
+    RestConnectorSettings   one remote service: name, base URL, timeouts, max response size, default headers
+    RestConnectorFactory    Spring bean that creates a RestConnector from settings
+    RestConnector           runs requests: exec(request) or exec(request, auth). Thread-safe, reuse it.
+    RestRequest             one call: method, path, path variables, query, headers, body, retries
+    RestResponse            the answer, ANY status (4xx/5xx are not exceptions)
+    RestAuth                how to authenticate: bearer, basic, apiKey, or your own token flow
+    RestTransportException  no usable response at all (refused, timeout, too large, reset)
+    RestAuthException       could not get credentials (login refused, credentials not configured)
+
+
+2. CREATE A CONNECTOR (ONCE, IN YOUR MODULE'S config/)
+------------------------------------------------------
+
+    RestConnectorSettings settings = RestConnectorSettings.of(
+            "linkcheck",                          // short name, appears in logs
+            URI.create("https://api.example.com"),// base URL (from settings, never hardcoded)
+            Duration.ofSeconds(5),                // connect timeout
+            Duration.ofSeconds(30));              // read timeout
+    RestConnector connector = restConnectorFactory.create(settings);
+
+Defaults from of(...): max response 10 MB, header User-Agent: SafeMate-SMD.
+Need different values? Use the full constructor:
+    new RestConnectorSettings(name, baseUrl, connect, read, maxResponseBytes, Map.of("X-Client", "smd"))
+Never put secrets in defaultHeaders: use RestAuth.
+
+The client: HTTP/1.1, redirects are NOT followed.
+
+
+3. BUILD A REQUEST
+------------------
+
+Start with the method and a path RELATIVE to the base URL (must start with one "/"):
+
+    RestRequest.get("/items/{id}")          RestRequest.post("/items")
+    RestRequest.put(...)  .patch(...)  .delete(...)  RestRequest.of(HttpMethod.HEAD, "/ping")
+
+Then add what you need:
+
+    .name("linkcheck.lookup")        operation name for logs (always set it)
+    .pathVar("id", 42)               fills {id}, URL-encoded ("a/b c" -> a%2Fb%20c)
+    .query("detail", true)           ?detail=true   (a null value is skipped: no if needed)
+    .query("tag", "a").query("tag", "b")      repeated params: ?tag=a&tag=b
+    .queryAll(Map.of("page", 2, "size", 50))
+    .header("X-Request-Id", rid)     NOT Authorization (refused: use RestAuth)
+    .accept(MediaType.APPLICATION_JSON)       default is application/json
+    .jsonBody(record or map)         Content-Type: application/json (Jackson)
+    .formBody(Map.of("a", "1"))      application/x-www-form-urlencoded
+    .bytesBody(bytes, MediaType.IMAGE_PNG)
+    .retryOnServerError(1)           resend on HTTP 5xx, 0..3 extra times (default 0)
+    .build()
+
+Not allowed (throws IllegalArgumentException): absolute URLs or "//host" paths, a body on GET/HEAD,
+an Authorization header, retries outside 0..3.
+
+toString() shows only "RestRequest[name: METHOD /path/{template}]": never body, header or query values.
+
+
+4. EXECUTE
+----------
+
+    RestResponse r = connector.exec(request);                       // no authentication
+    RestResponse r = connector.exec(request, RestAuth.bearer(token)); // with authentication
+
+What happens inside exec:
+  1. auth.apply(headers) adds credentials (may log in first)
+  2. send
+  3. HTTP 401 and auth can renew it  -> renew credentials, resend ONCE
+  4. HTTP 5xx and retries left       -> resend
+  5. return the response (any status)
+  No response at all (refused, timeout, reset, > max size) -> throws RestTransportException, never retried.
+
+
+5. READ THE RESPONSE
+--------------------
+
+    r.status()              200, 404, 502...
+    r.is2xx() / r.isClientError() / r.isServerError()
+    r.headers()             read-only HttpHeaders
+    r.body()                raw bytes
+    r.bodyAsString()        UTF-8 text
+    r.bodyAsJson()          JsonNode, or null if empty / not JSON (never throws)
+    r.bodyAs(MyDto.class)   typed; throws JacksonException if the shape is wrong
+    r.attempts()            requests this call needed (retries + re-login included)
+    r.durationMs()          total time of all attempts
+
+Typical handling:
+
+    try {
+        RestResponse r = connector.exec(request, auth);
+        if (r.is2xx()) {
+            return Result.ok(r.bodyAs(LookupResponse.class));
+        }
+        JsonNode error = r.bodyAsJson();              // the server's own error JSON, if any
+        return Result.failed(r.status(), error == null ? null : error.path("code").asString(null));
+    } catch (RestAuthException e) {
+        // login refused: e.response() has the server's answer (or null = not configured)
+    } catch (RestTransportException e) {
+        // e.kind(): CONNECT, READ_TIMEOUT, RESPONSE_TOO_LARGE, OTHER
+        // e.rootCauseName(): e.g. "ConnectException"
+    }
+
+Good practice: turn every outcome into your own result type (like sml's OcrResult: Success,
+SmlError, Unavailable) so callers never see HTTP details and nothing throws past your client.
+
+
+6. AUTHENTICATION
+-----------------
+
+Built in:
+    RestAuth.bearer("token")                 Authorization: Bearer token
+    RestAuth.basic("user", "password")       Authorization: Basic base64(user:password)
+    RestAuth.apiKey("X-API-Key", key)        any header name
+
+Your own flow (login, cache a token, renew): implement RestAuth.
+
+    public class MyTokenAuth implements RestAuth {
+        public void apply(HttpHeaders headers) {              // before every send
+            headers.setBearerAuth(validToken());              // log in here if there is no token
+        }
+        public boolean renewAfterUnauthorized(HttpHeaders sent, RestResponse unauthorized) {
+            // the server said 401 to the token in "sent": drop it, log in again
+            return true;                                      // true = resend once
+        }
+    }
+
+Complete, tested example: sml/infra/SmlTokenAuth.java (login, in-memory token, renew before the
+idle timeout, re-login on 401, thread-safe, logout on shutdown). Copy its shape.
+
+
+7. LOGGING (DONE FOR YOU)
+-------------------------
+
+The connector logs: connector name, operation name, method, path template, status, attempt, duration.
+It never logs bodies, header values, query values, tokens or passwords. In your own client log ids,
+codes and durations only, never the payload.
+
+    REST sml sml.ocr got HTTP 502, retry 1/1
+    REST sml sml.ocr got 401, credentials renewed, sending once more
+
+Turn on per-attempt DEBUG lines:  logging.level.com.aub.smd.rest=DEBUG
+
+
+8. TESTING
+----------
+
+Unit test with a mock server (no network):
+
+    RestClient.Builder builder = RestClient.builder().baseUrl("http://api.test");
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    RestConnector connector = new RestConnector("test", builder.build(), JsonMapper.builder().build(), 10_000_000);
+
+    server.expect(requestTo("http://api.test/items/42?detail=true"))
+          .andExpect(method(HttpMethod.GET))
+          .andExpect(header("Authorization", "Bearer t0k"))
+          .andRespond(withSuccess("{\"id\":42}", MediaType.APPLICATION_JSON));
+
+    RestResponse r = connector.exec(RestRequest.get("/items/{id}").pathVar("id", 42)
+            .query("detail", true).build(), RestAuth.bearer("t0k"));
+
+    server.verify();   // in @AfterEach: fails if an expected call was not made
+
+Simulate failures: withStatus(HttpStatus.BAD_GATEWAY), withException(new ConnectException("refused")),
+withException(new SocketTimeoutException("slow")).
+Real sockets / timeouts: see sml/infra/SmlClientHttpTest (JDK HttpServer).
+Examples of everything: rest/api/RestConnectorTest, sml/infra/SmlTokenAuthTest.

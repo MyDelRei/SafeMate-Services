@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<!--/*
+  Global Report (CLAUDE.md §15). Model: page (ReportPage, or null when no report exists).
+  Filtering, sorting and paging are done by the report's database function: this page only shows
+  rows and server-built links. The only JS submits the picker / page-size form on change.
+  All values are th:text (escaped). Never th:utext.
+*/-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{shared/layout :: page('Global Report', 'report', ~{::content})}">
+<body>
+<div th:fragment="content"
+     th:with="pill='inline-flex items-center whitespace-nowrap rounded-full border px-3 py-0.5 text-[13px] font-semibold',
+              safe='border-safe-line bg-safe-soft text-safe-ink',
+              warn='border-warn-line bg-warn-soft text-warn-ink',
+              danger='border-danger-line bg-danger-soft text-danger-ink',
+              neutral='border-line bg-white text-ink/70',
+              label='text-xs font-bold uppercase tracking-[0.12em] text-muted',
+              input='h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px] outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft',
+              card='rounded-[18px] border border-line bg-white',
+              pageBtn='inline-flex h-9 min-w-9 items-center justify-center rounded-[10px] border border-line px-3 text-sm font-semibold'">
+
+    <th:block th:if="${page == null}">
+        <header th:replace="~{shared/ui :: pageHeader('Global Report', 'Reports', 'Reports across SafeMate data.')}"></header>
+        <section th:replace="~{shared/ui :: emptyState('No reports yet', 'Reports are added to the rpt_report table by a Flyway migration.')}"></section>
+    </th:block>
+
+    <th:block th:if="${page != null}" th:with="r=${page.report()}, p=${page.paging()}">
+        <header th:replace="~{shared/ui :: pageHeader('Global Report · ' + ${r.category()}, ${r.name()}, ${r.description()})}"></header>
+
+        <!-- ============ Report picker ============ -->
+        <form method="get" th:action="@{/reports}" th:class="${card} + ' flex flex-wrap items-end gap-4 p-6'">
+            <label class="flex min-w-[260px] flex-1 flex-col gap-1.5">
+                <span th:class="${label}">Report</span>
+                <select name="report" th:class="${input}" onchange="this.form.requestSubmit()">
+                    <optgroup th:each="g : ${page.picker()}" th:label="${g.category()}">
+                        <option th:each="c : ${g.reports()}" th:value="${c.code()}" th:selected="${c.selected()}"
+                                th:text="${c.name()}">OCR uploads</option>
+                    </optgroup>
+                </select>
+            </label>
+            <button type="submit" class="h-11 rounded-xl border border-line px-5 font-semibold hover:bg-page">Open</button>
+        </form>
+
+        <!-- ============ Filters (GET: the server filters) ============ -->
+        <form method="get" th:action="@{/reports/{c}(c=${r.code()})}" th:class="${card} + ' mt-6 p-6'">
+            <input type="hidden" name="sort" th:value="${page.sort()}">
+            <input type="hidden" name="dir" th:value="${page.dir()}">
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+                <label th:each="f : ${page.filters()}" class="flex flex-col gap-1.5">
+                    <span th:class="${label}" th:text="${f.label()}">Filter</span>
+                    <input th:if="${f.type().name() == 'TEXT'}" type="text" th:name="${f.inputName()}" th:value="${f.value()}"
+                           th:placeholder="${f.placeholder()}" th:maxlength="${f.maxLength()}" th:class="${input}">
+                    <input th:if="${f.type().name() == 'DATE'}" type="date" th:name="${f.inputName()}" th:value="${f.value()}"
+                           th:class="${input}">
+                    <select th:if="${f.type().name() == 'SELECT'}" th:name="${f.inputName()}" th:class="${input}">
+                        <option value="">All</option>
+                        <option th:each="o : ${f.options()}" th:value="${o.value()}" th:selected="${o.selected()}"
+                                th:text="${o.label()}">Option</option>
+                    </select>
+                </label>
+            </div>
+            <div class="mt-5 flex flex-wrap items-center gap-3">
+                <button type="submit" class="h-11 rounded-xl bg-brand px-6 font-bold text-ink hover:brightness-95">Apply filters</button>
+                <a th:href="@{/reports/{c}(c=${r.code()})}" class="h-11 rounded-xl border border-line px-5 font-semibold leading-[44px] hover:bg-page">Reset</a>
+                <label class="ml-auto flex items-center gap-2 text-sm text-muted">Rows per page
+                    <select name="size" class="h-9 rounded-[10px] border border-line bg-white px-2 text-ink" onchange="this.form.requestSubmit()">
+                        <option th:each="n : ${page.pageSizes()}" th:value="${n}" th:selected="${n == p.size()}" th:text="${n}">20</option>
+                    </select>
+                </label>
+            </div>
+            <ul th:if="${!page.problems().isEmpty()}" role="alert"
+                class="mt-5 list-inside list-disc rounded-xl border border-warn-line bg-warn-soft px-4 py-3 text-sm font-semibold text-warn-ink">
+                <li th:each="msg : ${page.problems()}" th:text="${msg}">Problem</li>
+            </ul>
+        </form>
+
+        <!-- ============ Result table ============ -->
+        <section th:class="${card} + ' mt-6'">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-8 py-5">
+                <h2 class="text-xl font-bold">Results</h2>
+                <span class="text-sm text-muted tabular-nums" th:if="${page.error() == null}"
+                      th:text="${p.totalRows() == 0} ? 'No rows'
+                               : |Showing ${#numbers.formatInteger(p.fromRow(), 1, 'COMMA')}–${#numbers.formatInteger(p.toRow(), 1, 'COMMA')} of ${#numbers.formatInteger(p.totalRows(), 1, 'COMMA')}|">Showing 1–20 of 312</span>
+            </div>
+
+            <div th:if="${page.error() != null}" role="alert"
+                 class="mx-8 mb-6 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm font-semibold text-danger-ink"
+                 th:text="${page.error()}">Error</div>
+
+            <div class="overflow-x-auto" th:if="${page.error() == null}">
+                <table class="w-full min-w-[720px] text-left text-[15px]">
+                    <thead class="border-y border-line text-xs font-bold uppercase tracking-[0.12em] text-muted">
+                    <tr>
+                        <th th:each="h, it : ${page.headers()}" scope="col"
+                            th:class="'whitespace-nowrap py-3 font-bold ' + (${it.first} ? 'pl-8 pr-4' : (${it.last} ? 'pl-4 pr-8' : 'px-4')) + (${h.numeric()} ? ' text-right' : '')"
+                            th:attr="aria-sort=${h.sortedDir() == 'asc'} ? 'ascending' : (${h.sortedDir() == 'desc'} ? 'descending' : null)">
+                            <a th:if="${h.sortUrl() != null}" th:href="@{${h.sortUrl()}}"
+                               th:class="'hover:text-ink' + (${h.sortedDir() != null} ? ' text-ink' : '')">
+                                <span th:text="${h.label()}">Col</span><span th:if="${h.sortedDir() == 'asc'}"> ▲</span><span th:if="${h.sortedDir() == 'desc'}"> ▼</span></a>
+                            <span th:if="${h.sortUrl() == null}" th:text="${h.label()}">Col</span>
+                        </th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:if="${page.rows().isEmpty()}">
+                        <td th:colspan="${page.headers().size()}" class="px-8 py-6 text-muted">No rows match these filters.</td>
+                    </tr>
+                    <tr th:each="row : ${page.rows()}" class="border-b border-line last:border-b-0 hover:bg-page/60">
+                        <td th:each="c, it : ${row}"
+                            th:class="'py-4 ' + (${it.first} ? 'pl-8 pr-4' : (${it.last} ? 'pl-4 pr-8' : 'px-4')) + (${c.numeric()} ? ' text-right tabular-nums' : '') + (${c.nowrap()} ? ' whitespace-nowrap' : '')">
+                            <span th:if="${c.tone() != null}"
+                                  th:class="${pill} + ' ' + (${c.tone() == 'safe'} ? ${safe} : (${c.tone() == 'warn'} ? ${warn} : (${c.tone() == 'danger'} ? ${danger} : ${neutral})))"
+                                  th:text="${c.text()}">Success</span>
+                            <a th:if="${c.tone() == null and c.link() != null}" th:href="@{${c.link()}}"
+                               class="block max-w-[320px] truncate font-semibold hover:underline" th:text="${c.text()}">file.png</a>
+                            <span th:if="${c.tone() == null and c.link() == null}" th:text="${c.text()}">value</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination: every link built by ReportService -->
+            <nav th:if="${page.error() == null and p.totalPages() > 1}" aria-label="Pagination"
+                 class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-8 py-5">
+                <span class="text-sm text-muted tabular-nums" th:text="|Page ${p.page()} of ${p.totalPages()}|">Page 1 of 16</span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <a th:if="${p.prevUrl() != null}" th:href="@{${p.prevUrl()}}" th:class="${pageBtn} + ' hover:bg-page'" rel="prev">Previous</a>
+                    <span th:if="${p.prevUrl() == null}" th:class="${pageBtn} + ' text-muted/60'" aria-disabled="true">Previous</span>
+                    <th:block th:each="l : ${p.links()}">
+                        <span th:if="${l.number() == null}" class="px-1 text-muted">…</span>
+                        <a th:if="${l.number() != null and !l.current()}" th:href="@{${l.url()}}"
+                           th:class="${pageBtn} + ' tabular-nums hover:bg-page'" th:text="${l.number()}">2</a>
+                        <span th:if="${l.current()}" aria-current="page"
+                              th:class="${pageBtn} + ' border-brand bg-brand-soft tabular-nums text-ink'" th:text="${l.number()}">1</span>
+                    </th:block>
+                    <a th:if="${p.nextUrl() != null}" th:href="@{${p.nextUrl()}}" th:class="${pageBtn} + ' hover:bg-page'" rel="next">Next</a>
+                    <span th:if="${p.nextUrl() == null}" th:class="${pageBtn} + ' text-muted/60'" aria-disabled="true">Next</span>
+                </div>
+            </nav>
+        </section>
+    </th:block>
+</div>
+</body>
+</html>

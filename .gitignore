@@ -1,3 +1,7 @@
+# =====================================================================
+# Java / Spring Boot (SMA)
+# =====================================================================
+
 # Compiled class file
 *.class
 
@@ -19,6 +23,71 @@
 *.tar.gz
 *.rar
 
+# Maven wrapper jar must stay committed
+!.mvn/wrapper/maven-wrapper.jar
+
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+# Maven / Gradle build output
+target/
+build/
+.gradle/
+out/
+
+# =====================================================================
+# Python (SML)
+# =====================================================================
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Bytecode / caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Packaging
+*.egg-info/
+dist/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# =====================================================================
+# Secrets, model weights, private outputs
+# =====================================================================
+
+# Secrets (ALL apps): never commit .env or *.config, keep .env.example
+# SMD settings live outside the repo in ~/.safemate/smd.config (smd/CLAUDE.md §10)
+.env
+.env.*
+!.env.example
+*.config
+
+# OCR / scam model weights (large, downloaded separately — see SML/Claude.md §7)
+SML/models/
+*.safetensors
+*.onnx
+*.pth
+*.pt
+
+# Local outputs: contain text from real screenshots (privacy, CLAUDE.md P14)
+SML/results/
+
+# =====================================================================
+# OS / editors
+# =====================================================================
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp

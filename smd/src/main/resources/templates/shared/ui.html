@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!--/* Page header: eyebrow → big H1 → muted subtitle (CLAUDE.md §8) */-->
+<header th:fragment="pageHeader(eyebrow, title, subtitle)" class="mb-8">
+    <p class="text-[13px] font-bold uppercase tracking-[0.18em] text-brand-ink" th:text="${eyebrow}">Eyebrow</p>
+    <h1 class="mt-3 text-[44px] font-extrabold leading-tight tracking-tight" th:text="${title}">Title</h1>
+    <p class="mt-3 text-lg text-muted" th:text="${subtitle}">Subtitle</p>
+</header>
+
+<!--/* Empty state card */-->
+<section th:fragment="emptyState(title, text)"
+         class="rounded-[18px] border border-line bg-white px-8 py-16 text-center">
+    <h2 class="text-xl font-bold" th:text="${title}">Coming soon</h2>
+    <p class="mt-2 text-muted" th:text="${text}">Nothing here yet.</p>
+</section>
+
+</body>
+</html>

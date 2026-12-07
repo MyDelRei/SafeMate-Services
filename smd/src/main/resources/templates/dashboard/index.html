@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{shared/layout :: page('Dashboard', 'dashboard', ~{::content})}">
+<body>
+<div th:fragment="content">
+    <header th:replace="~{shared/ui :: pageHeader('Overview', 'Dashboard', 'Team overview of SafeMate.')}"></header>
+    <section th:replace="~{shared/ui :: emptyState('Coming soon', 'The dashboard is not built yet.')}"></section>
+</div>
+</body>
+</html>

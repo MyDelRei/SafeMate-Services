@@ -1,0 +1,206 @@
+THIRD-PARTY API GUIDE
+=====================
+
+How to connect SMD to a new outside API (another ML service, a URL-reputation service, a partner API...)
+the same way SML is connected. Read modular-guide.txt and rest-connector.txt first.
+
+Worked example below: a fictional URL-reputation API called "LinkCheck" that uses an API key.
+For an API with username/password login and tokens, copy the sml module instead (section 8).
+
+
+1. THE SHAPE: ONE MODULE PER OUTSIDE SERVICE
+--------------------------------------------
+
+    com.aub.smd.linkcheck/
+    |-- package-info.java            allowedDependencies = { "rest :: api" }
+    |-- api/
+    |   |-- package-info.java        @NamedInterface("api")
+    |   |-- LinkCheckClient.java     the ONLY thing other modules call
+    |   |-- LinkCheckResult.java     sealed result: Ok / ApiError / Unavailable
+    |   |-- LinkVerdict.java         response DTO (record, ignores unknown fields)
+    |-- infra/                       (only if needed: token flow, response mapping)
+    |-- config/
+        |-- LinkCheckProperties.java @ConfigurationProperties("linkcheck")
+        |-- LinkCheckConfig.java     creates the connector + client beans
+
+The module that USES it (e.g. ocr) adds "linkcheck :: api" to its own allowedDependencies and calls
+LinkCheckClient. It never sees URLs, keys, HTTP statuses or the connector.
+
+
+2. SETTINGS: SECRETS IN smd.config, TUNING IN application.yml
+-------------------------------------------------------------
+
+a) ~/.safemate/smd.config   (your machine, never committed; tell teammates the new keys)
+
+       LINKCHECK_BASE_URL=https://api.linkcheck.example
+       LINKCHECK_API_KEY=...
+
+b) src/main/resources/application.yml
+
+       linkcheck:
+         base-url: ${LINKCHECK_BASE_URL}
+         api-key: ${LINKCHECK_API_KEY}
+         connect-timeout: 5s
+         read-timeout: 20s
+
+c) shared/config/RequiredSettings.java: add both keys to REQUIRED.
+   Without this a missing key is NOT an error: Spring would send the text "${LINKCHECK_API_KEY}".
+
+d) CLAUDE.md §10: add the keys to the table (the only list of keys, there is no template file).
+
+e) Properties record, config/LinkCheckProperties.java:
+
+       @Validated
+       @ConfigurationProperties("linkcheck")
+       public record LinkCheckProperties(@NotNull URI baseUrl, @NotBlank String apiKey,
+                                         @NotNull Duration connectTimeout, @NotNull Duration readTimeout) {
+
+           public RestConnectorSettings connectorSettings() {
+               return RestConnectorSettings.of("linkcheck", baseUrl, connectTimeout, readTimeout);
+           }
+
+           @Override
+           public String toString() {            // never print the key
+               return "LinkCheckProperties[baseUrl=" + baseUrl + ", apiKey=***]";
+           }
+       }
+
+
+3. WIRING, config/LinkCheckConfig.java
+--------------------------------------
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableConfigurationProperties(LinkCheckProperties.class)
+    class LinkCheckConfig {
+
+        @Bean
+        LinkCheckClient linkCheckClient(RestConnectorFactory factory, LinkCheckProperties properties) {
+            RestConnector connector = factory.create(properties.connectorSettings());
+            return new LinkCheckClient(connector, RestAuth.apiKey("X-API-Key", properties.apiKey()));
+        }
+    }
+
+Create the connector INSIDE the client bean (as above). If you ever must expose a RestConnector bean
+(sml does, because SmlTokenAuth shares it), inject it by its bean name, because there can be several
+connectors.
+
+
+4. THE CLIENT, api/LinkCheckClient.java
+---------------------------------------
+
+Rules: never throw for remote problems, return a result for every outcome, log ids/codes/durations only.
+
+    public class LinkCheckClient {
+
+        private static final Logger log = LoggerFactory.getLogger(LinkCheckClient.class);
+        private final RestConnector connector;
+        private final RestAuth auth;
+
+        public LinkCheckClient(RestConnector connector, RestAuth auth) {
+            this.connector = connector;
+            this.auth = auth;
+        }
+
+        public LinkCheckResult check(String url) {
+            RestRequest request = RestRequest.post("/v1/check")
+                    .name("linkcheck.check")
+                    .jsonBody(Map.of("url", url))
+                    .retryOnServerError(1)                   // only if the call is safe to repeat
+                    .build();
+            try {
+                RestResponse r = connector.exec(request, auth);
+                if (r.is2xx()) {
+                    return new LinkCheckResult.Ok(r.bodyAs(LinkVerdict.class), r.durationMs());
+                }
+                JsonNode body = r.bodyAsJson();
+                String code = body == null ? null : body.path("code").asString(null);
+                log.info("LinkCheck error httpStatus={} code={}", r.status(), code);
+                return new LinkCheckResult.ApiError(r.status(), code, r.durationMs());
+            } catch (RestTransportException e) {
+                log.warn("LinkCheck unavailable kind={} cause={}", e.kind(), e.rootCauseName());
+                return new LinkCheckResult.Unavailable(e.kind().name());
+            } catch (JacksonException e) {                   // 2xx but not the expected JSON
+                return new LinkCheckResult.Unavailable("UNREADABLE_RESPONSE");
+            }
+        }
+    }
+
+DTOs: records with @JsonIgnoreProperties(ignoreUnknown = true), so new fields from the API never
+break us. Annotations come from com.fasterxml.jackson.annotation; the mapper is tools.jackson (Jackson 3).
+
+
+5. DECIDE THE ERROR POLICY UP FRONT (AND WRITE IT DOWN)
+-------------------------------------------------------
+
+Before coding, fill in a table like the one SML has in CLAUDE.md §6, and put it in CLAUDE.md:
+
+    Outcome                         Retry?            Result / code
+    -----------------------------   ---------------   ---------------------------------
+    2xx with expected JSON          -                 Ok
+    4xx with the API's error JSON   no                ApiError with the API's own code
+    401 (token flows only)          re-login, once    result of the resend
+    5xx                             once (if safe)    ApiError after the retry
+    timeout / refused / not JSON    no                Unavailable (our own code)
+
+Keep the API's own error codes when it gives them; invent an SMD code only when there is no usable
+answer (like SML_UNAVAILABLE).
+
+
+6. MODULE BOUNDARY
+------------------
+
+    linkcheck/package-info.java:
+        @ApplicationModule(displayName = "LinkCheck client", allowedDependencies = { "rest :: api" })
+
+    linkcheck/api/package-info.java:
+        @NamedInterface("api")
+
+    the caller, e.g. ocr/package-info.java:
+        allowedDependencies = { "storage :: api", "sml :: api", "linkcheck :: api" }
+
+
+7. TESTS (ALL THREE KINDS)
+--------------------------
+
+  1. linkcheck/api/LinkCheckClientTest: MockRestServiceServer. Check the request shape (path, header
+     X-API-Key, JSON body) and every row of your error table (2xx, 4xx, 5xx then 2xx, 5xx twice,
+     refused, timeout, non-JSON body).
+  2. Real socket timeouts if they matter: JDK HttpServer, like sml/infra/SmlClientHttpTest.
+  3. Opt-in live test against the real API, skipped by default:
+
+         @EnabledIfEnvironmentVariable(named = "LINKCHECK_LIVE", matches = "1")
+
+     Run:  set -a; . ~/.safemate/smd.config; set +a
+           LINKCHECK_LIVE=1 ./gradlew test --tests '*LinkCheckLiveTest'
+
+  And ./gradlew test must stay green (ModularityTests checks the new boundaries).
+
+
+8. API WITH LOGIN + TOKEN (LIKE SML)
+------------------------------------
+
+Copy the sml module's pattern:
+  - sml/infra/SmlTokenAuth.java implements RestAuth:
+      * logs in with POST /auth/token through connector.exec(...) WITHOUT auth
+      * keeps the token in memory only (never DB, never logs)
+      * renews it before the server's idle timeout (no wasted big uploads)
+      * on 401: drops the token, logs in again, connector resends ONCE
+      * synchronized: one login at a time
+      * close(): logout at shutdown (registered as a @Bean, Spring calls close())
+  - Login refused -> RestAuthException with the login response: map it to your ApiError, keeping
+    the API's code (INVALID_CREDENTIALS, ACCOUNT_LOCKED...).
+  - Tests: sml/infra/SmlTokenAuthTest (moves a fake clock to test the idle renewal).
+
+
+9. CHECKLIST
+------------
+
+  [ ] One module per outside service, standard layout, allowedDependencies = { "rest :: api" }
+  [ ] URL / keys / passwords: smd.config + application.yml placeholder + RequiredSettings + CLAUDE.md §10
+  [ ] Timeouts set on purpose (what is the slowest normal answer?)
+  [ ] Error policy table written in CLAUDE.md
+  [ ] Client never throws for remote problems; returns a result type
+  [ ] Retries only where repeating the call is safe
+  [ ] No secrets or payloads in logs or toString()
+  [ ] Mock tests for every row of the error table; optional live test
+  [ ] Callers add "<module> :: api" to their allowedDependencies

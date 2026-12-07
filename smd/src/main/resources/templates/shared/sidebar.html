@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* active = dashboard | ocr | scam | report | '' */-->
+<aside th:fragment="sidebar(active)"
+       th:with="base='block rounded-[10px] border-l-[3px] p-3',
+                on='border-brand bg-brand-soft font-semibold text-ink',
+                off='border-transparent text-ink/80 hover:bg-page'"
+       class="flex w-full flex-col border-b border-line bg-white px-4 py-6 md:w-60 md:shrink-0 md:border-b-0 md:border-r">
+
+    <a th:href="@{/dashboard}" class="block px-3">
+        <span class="block text-2xl font-extrabold tracking-tight text-brand-ink">SafeMate</span>
+        <span class="block text-sm text-muted">Back Office</span>
+    </a>
+
+    <nav class="mt-8 flex flex-col gap-1 text-[15px]" aria-label="Main">
+        <a th:href="@{/dashboard}"
+           th:class="${base} + ' ' + (${active == 'dashboard'} ? ${on} : ${off})"
+           th:attr="aria-current=${active == 'dashboard'} ? 'page' : null">Dashboard</a>
+
+        <details class="group mt-2" open>
+            <summary class="flex cursor-pointer list-none items-center justify-between rounded-[10px] p-3 font-semibold hover:bg-page [&::-webkit-details-marker]:hidden">
+                <span>ML</span>
+                <span class="text-xs text-muted" aria-hidden="true">
+                    <span class="group-open:hidden">▸</span><span class="hidden group-open:inline">▾</span>
+                </span>
+            </summary>
+            <div class="mt-1 flex flex-col gap-1 pl-3">
+                <a th:href="@{/ml/ocr}"
+                   th:class="${base} + ' ' + (${active == 'ocr'} ? ${on} : ${off})"
+                   th:attr="aria-current=${active == 'ocr'} ? 'page' : null">OCR</a>
+                <a th:href="@{/ml/scam}"
+                   th:class="${base} + ' ' + (${active == 'scam'} ? ${on} : ${off})"
+                   th:attr="aria-current=${active == 'scam'} ? 'page' : null">Scam Model</a>
+            </div>
+        </details>
+
+        <a th:href="@{/reports}"
+           th:class="${base} + ' mt-2 ' + (${active == 'report'} ? ${on} : ${off})"
+           th:attr="aria-current=${active == 'report'} ? 'page' : null">Global Report</a>
+    </nav>
+
+    <!--/* Signed-in user (currentUser from auth.CurrentUserAdvice) and sign out (POST + CSRF token via th:action). */-->
+    <div th:if="${currentUser != null}" class="mt-8 border-t border-line px-3 pt-5 md:mt-auto">
+        <div class="flex items-center gap-3">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line text-sm font-semibold"
+                  th:text="${currentUser.initials()}">AD</span>
+            <span class="min-w-0 truncate text-[15px]" th:text="${currentUser.username}">admin</span>
+        </div>
+        <form method="post" th:action="@{/logout}" class="mt-3">
+            <button type="submit" class="text-sm font-semibold text-brand-ink hover:underline">Sign out</button>
+        </form>
+    </div>
+</aside>
+</body>
+</html>

@@ -1,0 +1,43 @@
+# Settings (passwords) come from the one SMD config file, outside the repo:
+#   docker compose --env-file ~/.safemate/smd.config up -d
+services:
+  postgres:
+    image: postgres:17
+    container_name: sma-dev
+    environment:
+      POSTGRES_DB: sma
+      POSTGRES_USER: sma
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run with --env-file ~/.safemate/smd.config}
+    ports:
+      - "5432:5432"
+    volumes:
+      - sma-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sma -d sma"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # SML OCR API (../SML/Dockerfile). SMD (bootRun) calls http://localhost:8000.
+  # Stop a local `uvicorn` on port 8000 first, or the port is taken.
+  sml:
+    build: ../SML
+    image: safemate-sml:local
+    container_name: sml-dev
+    environment:
+      OCR_DEVICE: cpu
+      LOG_LEVEL: INFO
+      # Auth database (SML/Claude.md §12). SML_DB_APP_PASSWORD comes from ~/.safemate/smd.config.
+      DATABASE_URL: postgresql://sml_app:${SML_DB_APP_PASSWORD:?run with --env-file ~/.safemate/smd.config}@postgres:5432/sml
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      # Weights are not in git or the image: mounted read-only. Missing → container exits at startup.
+      - ../SML/models/ocr:/app/models/ocr:ro
+    restart: unless-stopped
+
+volumes:
+  sma-pgdata:

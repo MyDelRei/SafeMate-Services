@@ -1,0 +1,193 @@
+SMD MODULAR GUIDE
+=================
+
+How SMD (SafeMate Back Office) is organised, and how to add code without making a mess.
+Read getting-started.txt first. The full rules are in smd/CLAUDE.md (section numbers below: §).
+
+If you only remember one thing:
+    Every module looks the same. Other modules may only touch its api/ folder.
+    The build fails if you break this (ModularityTests).
+
+
+1. WHAT A MODULE IS
+-------------------
+
+A module is one top-level package under com.aub.smd that owns one feature or one technical job.
+Spring Modulith checks the boundaries between modules on every test run.
+
+    Module      Folders it has                        May use               Job
+    ---------   -----------------------------------   -------------------   ----------------------------------
+    shared      config                                (open to everyone)    Clock, startup settings check
+    rest        api                                   nothing               Every outbound HTTP call
+    storage     api, infra, config                    nothing               Validate + save uploaded images
+    sml         api, infra, config                    rest :: api           The only code that calls SML
+    ocr         web, service, domain                  storage, sml api      ML > OCR page
+    report      web, service, domain, infra, config   nothing               Global Report page
+    auth        web, service, domain, config          nothing               Login, sessions, activity
+    dashboard   web                                   nothing               Dashboard page
+    scam        web                                   nothing               ML > Scam Model page
+
+
+2. THE STANDARD MODULE LAYOUT (NO EXCEPTIONS)
+---------------------------------------------
+
+    com.aub.smd.<module>/
+    |-- package-info.java   module name + allowedDependencies (REQUIRED, written first)
+    |-- api/                PUBLIC. The only package other modules may import.
+    |-- web/                @Controller, page view models, servlet filters, @ControllerAdvice
+    |-- service/            business logic (@Service), use-case input/output records
+    |-- domain/             JPA @Entity, enums, Spring Data repositories
+    |-- infra/              talks to the outside world: HTTP clients, disk, raw SQL / DB functions
+    |-- config/             @Configuration, @ConfigurationProperties, bean wiring
+
+Rules:
+  - Create only the folders you need. Never invent other names (no "util", "helper", "common",
+    "dto", "internal", "impl", "model"...). If you are unsure where a class goes, use the table below.
+  - The module's base package contains ONLY package-info.java. No classes directly in it.
+  - Inside a module, dependencies go one way:
+
+        web  ->  service  ->  domain
+                 service  ->  infra
+        config wires everything together
+
+    domain never imports service, web or infra. web never talks to a repository directly.
+
+Where does my class go?
+
+    I am writing...                                         Put it in
+    ------------------------------------------------------  ----------------------
+    a controller, a page model, a filter, @ControllerAdvice  web/
+    the logic of a use case ("upload", "run report")        service/
+    an input/output record of a service method              service/
+    a JPA entity, an enum stored in the DB, a repository    domain/
+    code that calls another server, the disk, or raw SQL    infra/
+    @Configuration, @ConfigurationProperties                config/
+    something ANOTHER module must call                      api/   (keep it small)
+
+
+3. package-info.java (THE MODULE'S ID CARD)
+-------------------------------------------
+
+Every module starts with this file. allowedDependencies is enforced by the build.
+
+    /**
+     * <b>ML · OCR</b>: upload an image, store it, run SML OCR, show the result.
+     * <p>
+     * Standard layout (CLAUDE.md §4): api/ · web/ · service/ · domain/ · infra/ · config/.
+     */
+    @ApplicationModule(displayName = "ML · OCR", allowedDependencies = { "storage :: api", "sml :: api" })
+    package com.aub.smd.ocr;
+
+    import org.springframework.modulith.ApplicationModule;
+
+  - allowedDependencies = { }           -> this module may use NO other module.
+  - "storage :: api"                    -> may use the api/ folder of storage, nothing else.
+  - Modules that expose an api/ folder also need api/package-info.java:
+
+        /** Public API of the {@code storage} module: the only package other modules may import. */
+        @NamedInterface("api")
+        package com.aub.smd.storage.api;
+
+        import org.springframework.modulith.NamedInterface;
+
+What the build tells you when you break a rule (real example):
+
+    Module 'ocr' depends on non-exposed type com.aub.smd.storage.infra.FileSystemImageStorage
+    within module 'storage'!
+
+Fix it by using something from storage.api instead, or (if it really is needed) move a small
+public type into storage/api. Never "fix" it by deleting the rule.
+
+
+4. RESOURCES AND TESTS FOLLOW THE SAME SHAPE
+--------------------------------------------
+
+    src/main/resources/
+    |-- application.yml                 non-secret tuning only (timeouts, limits)
+    |-- db/migration/<module>/V<n>__<what>.sql
+    |-- templates/
+        |-- error.html                  Spring Boot error page (must stay at the root)
+        |-- shared/layout.html          page shell; shared/sidebar.html; shared/ui.html
+        |-- <module>/index.html         one folder per module
+
+    src/test/java/com/aub/smd/
+    |-- <module>/<layer>/XxxTest.java   unit test, same package as the class it tests
+    |-- <module>/XxxFlowTest.java       end-to-end test of the whole module (real DB)
+    |-- ModularityTests.java            module boundaries (never delete)
+
+Migrations
+  - Version numbers are GLOBAL: V1 (ocr), V2 (auth), V3 (report) are taken. The next one is V4,
+    whatever module it belongs to. Look at all folders before picking a number.
+  - Never edit or rename an applied migration. Schema change = new file.
+  - Table prefix per module: ocr_*, bo_* (auth), rpt_* (report). Pick one for a new module.
+
+Templates
+  - View name = folder/file: a controller returns "ocr/index" for templates/ocr/index.html.
+  - Use the shell:  <html th:replace="~{shared/layout :: page('Title', 'menu-key', ~{::content})}">
+  - Always th:text, never th:utext. Forms use th:action (adds the CSRF token).
+
+
+5. RULES THAT KEEP US SAFE
+--------------------------
+
+  1. Controllers have no business logic: validate input shape -> call service -> return view.
+  2. Only the sml module calls SML. All outbound HTTP goes through rest.api.RestConnector
+     (see rest-connector.txt). Never create a RestClient / HttpClient yourself.
+  3. Only the storage module writes files to disk.
+  4. Only the auth module touches login, sessions and bo_* tables. Every page is already protected
+     (ADMIN only); do not add your own login checks.
+  5. Lists with paging belong in Global Report: add a report (rpt_* rows + a DB function, CLAUDE.md §15),
+     not a table with paging on a feature page.
+  6. Usernames, passwords, URLs: only in ~/.safemate/smd.config (never in the repo). See §6.
+  7. Logs: ids, sizes, codes, durations. NEVER passwords, tokens, base64, image bytes, extracted text.
+  8. No new dependency in build.gradle without asking the team first.
+
+
+6. SETTINGS
+-----------
+
+  Secret or machine-specific (username, password, URL, path)
+      -> a KEY in ~/.safemate/smd.config
+      -> mapped in application.yml:   password: ${MY_SERVICE_PASSWORD}
+      -> added to RequiredSettings.REQUIRED (shared/config) so startup fails if it is missing
+      -> added to the key table in CLAUDE.md §10 (the ONLY place the keys are listed)
+  Not secret (timeouts, limits, page sizes)
+      -> directly in application.yml under your module's prefix
+  Read settings with a @ConfigurationProperties record in <module>/config. Never @Value a secret
+  into a random class, never hardcode a URL or a limit.
+
+
+7. ADDING A NEW FEATURE MODULE, STEP BY STEP
+--------------------------------------------
+
+Example: a "dataset" page that lists labelled samples.
+
+  1. Agree with the team: module name, what it may use, table prefix (ds_*).
+  2. src/main/java/com/aub/smd/dataset/package-info.java
+         @ApplicationModule(displayName = "Dataset", allowedDependencies = { })
+  3. Migration:  db/migration/dataset/V4__dataset.sql   (next free global number)
+  4. domain/     DatasetSample.java (@Entity), DatasetSampleRepository.java
+  5. service/    DatasetService.java (@Service) + its input/output records
+  6. web/        DatasetController.java -> returns "dataset/index"
+  7. templates/dataset/index.html using shared/layout; add the menu item in shared/sidebar.html
+  8. Tests:      dataset/service/DatasetServiceTest, dataset/web/DatasetControllerTest
+                 (@WebMvcTest + @WithMockUser(roles = "ADMIN") + .with(csrf()) for POST)
+  9. Run ./gradlew test   (ModularityTests must pass)
+ 10. Update CLAUDE.md: module table (§4), pages (§9), build order (§12).
+
+Needs another module? Add it to allowedDependencies and use only that module's api/ package.
+Needs an outside API? Read thirdparty-api.txt.
+
+
+8. CHECKLIST BEFORE YOU PUSH
+----------------------------
+
+  [ ] Every new class is in the right folder (section 2), no new folder names
+  [ ] package-info.java has the correct allowedDependencies
+  [ ] No secret, URL or password in the repo (grep your diff)
+  [ ] New settings keys: smd.config + RequiredSettings + CLAUDE.md §10
+  [ ] New migration uses the next global version number, old ones untouched
+  [ ] Templates: th:text only, forms with th:action
+  [ ] Logs contain no secrets / user content
+  [ ] ./gradlew test is green (includes ModularityTests)
+  [ ] CLAUDE.md updated if you added a module, page, table, setting or rule

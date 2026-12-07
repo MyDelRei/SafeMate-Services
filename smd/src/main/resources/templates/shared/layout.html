@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--/*
+  Page shell: head, Tailwind theme, sidebar + content area.
+  Use from a page:
+    <html th:replace="~{shared/layout :: page('Title', 'dashboard', ~{::content})}">
+    ...
+    <div th:fragment="content"> page body </div>
+  active = dashboard | ocr | scam | report | '' (none)
+*/-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:fragment="page(title, active, content)">
+<!--/* Also used alone by login.html: ~{shared/layout :: head('Sign in')} */-->
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title} + ' · SafeMate Back Office'">SafeMate Back Office</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style type="text/tailwindcss">
+        @theme {
+            --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+            --color-page: #F4F6FA;
+            --color-line: #E2E8F0;
+            --color-ink: #0F172A;
+            --color-muted: #64748B;
+            --color-brand: #4CC3E6;
+            --color-brand-ink: #1E7A91;
+            --color-brand-soft: #E8F7FC;
+            /* Pills (CLAUDE.md §8) */
+            --color-safe-soft: #ECF8F1;
+            --color-safe-line: #A7DDBD;
+            --color-safe-ink: #1F6B43;
+            --color-warn-soft: #FEF5E7;
+            --color-warn-line: #F4D3A1;
+            --color-warn-ink: #92400E;
+            --color-danger-soft: #FDEDED;
+            --color-danger-line: #F3C1C1;
+            --color-danger-ink: #A61B1B;
+        }
+    </style>
+</head>
+<body class="bg-page font-sans text-ink antialiased">
+<div class="flex min-h-screen flex-wrap content-start md:flex-nowrap">
+    <aside th:replace="~{shared/sidebar :: sidebar(${active})}"></aside>
+    <main class="w-full min-w-0 px-6 py-10 md:flex-1 md:px-12">
+        <th:block th:replace="${content}"></th:block>
+    </main>
+</div>
+</body>
+</html>

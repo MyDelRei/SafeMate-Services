@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<!--/* Back office sign-in. POST /login is handled by Spring Security (CSRF token added by th:action). */-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{shared/layout :: head('Sign in')}"></head>
+<body class="bg-page font-sans text-ink antialiased">
+<main class="flex min-h-screen items-center justify-center px-6 py-12">
+    <div class="w-full max-w-[400px]">
+        <div class="text-center">
+            <span class="block text-3xl font-extrabold tracking-tight text-brand-ink">SafeMate</span>
+            <span class="block text-sm text-muted">Back Office</span>
+        </div>
+
+        <section class="mt-8 rounded-[18px] border border-line bg-white p-8">
+            <p class="text-xs font-bold uppercase tracking-[0.14em] text-brand-ink">Staff only</p>
+            <h1 class="mt-2 text-3xl font-extrabold tracking-tight">Sign in</h1>
+
+            <!--/* One generic message for every failure: never say whether the username exists. */-->
+            <p th:if="${param.error != null}" role="alert"
+               class="mt-5 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm font-semibold text-danger-ink">
+                Wrong username or password, or the account is locked.</p>
+            <p th:if="${param.expired != null}" role="status"
+               class="mt-5 rounded-xl border border-warn-line bg-warn-soft px-4 py-3 text-sm font-semibold text-warn-ink"
+               th:text="|Your session ended after ${timeoutMinutes} minutes without activity. Please sign in again.|">
+                Your session ended. Please sign in again.</p>
+            <p th:if="${param.logout != null}" role="status"
+               class="mt-5 rounded-xl border border-safe-line bg-safe-soft px-4 py-3 text-sm font-semibold text-safe-ink">
+                You have signed out.</p>
+
+            <form method="post" th:action="@{/login}" class="mt-6 flex flex-col gap-4">
+                <label class="flex flex-col gap-1.5 text-sm font-semibold">Username
+                    <input name="username" type="text" required autofocus autocomplete="username" maxlength="50"
+                           class="h-11 rounded-xl border border-line px-3 text-[15px] font-normal outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft">
+                </label>
+                <label class="flex flex-col gap-1.5 text-sm font-semibold">Password
+                    <input name="password" type="password" required autocomplete="current-password" maxlength="128"
+                           class="h-11 rounded-xl border border-line px-3 text-[15px] font-normal outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft">
+                </label>
+                <button type="submit"
+                        class="mt-2 h-11 rounded-xl bg-brand font-bold text-ink hover:brightness-95">Sign in</button>
+            </form>
+        </section>
+
+        <p class="mt-6 text-center text-sm text-muted"
+           th:text="|You are signed out after ${timeoutMinutes} minutes without activity.|"></p>
+    </div>
+</main>
+</body>
+</html>

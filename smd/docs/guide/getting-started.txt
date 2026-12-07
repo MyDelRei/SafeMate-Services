@@ -1,0 +1,103 @@
+SMD GETTING STARTED
+===================
+
+SMD = SafeMate Back Office (Spring Boot 4, Java 21, Thymeleaf, Postgres). Used by the team only.
+It calls SML (our FastAPI ML service) and shows the results.
+
+Read in this order:
+  1. getting-started.txt   (this file)  set up your machine, run, test
+  2. modular-guide.txt      how the code is organised and where new code goes
+  3. rest-connector.txt     how to call any HTTP API from SMD
+  4. thirdparty-api.txt     how to connect a new outside API, step by step
+  smd/CLAUDE.md             the full rules and decisions (section numbers: §)
+
+
+1. WHAT YOU NEED
+----------------
+
+  - JDK 21 (Gradle refuses older ones). Check:  java -version
+    If your default Java is older:  export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+  - Docker Desktop (runs Postgres, and optionally SML)
+  - The SML project next to this one (../SML) if you want OCR to work
+
+
+2. YOUR SETTINGS FILE (ONCE)
+----------------------------
+
+All usernames, passwords and URLs live in ONE plain-text file outside the repo:
+
+    ~/.safemate/smd.config
+
+It is never committed (not even a template). Create it:
+
+    mkdir -p ~/.safemate && touch ~/.safemate/smd.config && chmod 600 ~/.safemate/smd.config
+
+Then open it in any text editor and write every key from the table in CLAUDE.md §10 (KEY=VALUE, one
+per line, no spaces around "=", no quotes). Ask a teammate for the shared dev passwords; never send
+them in the repo, an issue or a commit message.
+
+If a key is missing the app refuses to start and tells you which one:
+
+    SMD settings are missing or empty: SML_PASSWORD (config file: ~/.safemate/smd.config).
+
+Use another file:  SMD_CONFIG=/path/to/file ./gradlew bootRun
+
+
+3. START THE DATABASE (AND SML)
+-------------------------------
+
+From the smd folder:
+
+    docker compose --env-file ~/.safemate/smd.config up -d postgres     # Postgres only
+    docker compose --env-file ~/.safemate/smd.config up -d              # Postgres + SML (CPU)
+
+  - Postgres: container sma-dev, database sma, port 5432
+  - SML: container sml-dev, http://localhost:8000 (stop a local uvicorn on 8000 first)
+  - Without --env-file you get: "required variable DB_PASSWORD is missing a value"
+
+
+4. RUN AND TEST
+---------------
+
+    ./gradlew bootRun        app on http://localhost:8080 (Flyway migrates the DB on start)
+    ./gradlew test           all tests; needs the sma-dev DB running
+
+  Log in with the admin from your smd.config (SMD_ADMIN_USERNAME / SMD_ADMIN_PASSWORD). The admin is
+  created on the first start only; changing the password in the file later does not change it.
+  Sessions end after 5 minutes without activity.
+
+  Live tests against a running SML (skipped by default):
+    set -a; . ~/.safemate/smd.config; set +a
+    SML_LIVE=1 ./gradlew test --tests '*SmlClientLiveTest'
+
+  IDE shows "cannot resolve" errors after pulling? Reload the Gradle project.
+
+
+5. WHERE THINGS ARE
+-------------------
+
+    smd/
+    |-- CLAUDE.md                     rules + decisions (keep it up to date)
+    |-- build.gradle                  dependencies (ask before adding one)
+    |-- docker-compose.yml            Postgres + SML for local dev
+    |-- docs/design/                  UI designs
+    |-- docs/guide/                   these guides
+    |-- src/main/java/com/aub/smd/<module>/   code, one folder per module (modular-guide.txt)
+    |-- src/main/resources/
+    |   |-- application.yml           non-secret tuning only
+    |   |-- db/migration/<module>/    Flyway SQL, global version numbers
+    |   |-- templates/<module>/       Thymeleaf pages; templates/shared/ = layout, sidebar
+    |-- src/test/java/...             same packages as the code
+    |-- storage/                      uploaded images (local, git-ignored)
+
+    Not in the repo:  ~/.safemate/smd.config   (your settings)
+
+
+6. DAILY RULES (SHORT VERSION)
+------------------------------
+
+  - Put code in the right module and folder. Not sure? modular-guide.txt section 2.
+  - Never commit passwords, tokens, URLs with credentials, or *.config files (git ignores *.config).
+  - Never edit an applied migration; add the next V<n> file.
+  - ./gradlew test must be green before you push (it also checks module boundaries).
+  - Changed a rule, a module, a page, a table or a setting? Update CLAUDE.md in the same change.

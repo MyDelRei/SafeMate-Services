@@ -1,0 +1,19 @@
+{
+  "status": 0,
+  "ref_id": "a90887c6-fd52-46e2-a28b-b8987b4bf25f",
+  "fieldAddedLater": {"anything": [1, 2, 3]},
+  "data": {
+    "messages": [
+      { "index": 0, "side": "outgoing", "text": "i will check more with my team", "quote": null, "forwarded": false, "confidence": 0.95 },
+      { "index": 1, "side": "incoming", "text": "[FILE]", "quote": "hm let's ask", "forwarded": true, "confidence": 0.98, "newMessageField": "x" }
+    ],
+    "textForModel": "okie bong\n[FILE]",
+    "textForModelSource": "incoming",
+    "urls": [ { "raw": "bit.ly/x1", "url": "https://bit.ly/x1", "domain": "bit.ly", "validTld": true, "messageIndex": 1 } ],
+    "files": [ { "name": "260120_STA_EM...ACCOUNT.docx.z", "extension": ".z", "doubleExtension": true, "nameTruncated": true, "size": "22.1 MB", "messageIndex": 1 } ],
+    "signals": { "unknownContact": true, "forwarded": true, "hasAttachment": true, "hasUrl": false },
+    "lang": "en",
+    "quality": { "avgConfidence": 0.98, "droppedLines": 6, "truncated": true, "upscaled": false },
+    "meta": { "image": { "width": 1290, "height": 1747 }, "totalMs": 1503, "model": "anaksor-ocr 0.1.4 / 7b88e650" }
+  }
+}

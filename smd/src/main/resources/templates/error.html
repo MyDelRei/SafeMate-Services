@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<!--/*
+  Spring Boot renders this for any unhandled error instead of the Whitelabel page.
+  Shows only the status, never the exception message or stack trace (CLAUDE.md §11.1).
+*/-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{shared/layout :: page('Error', '', ~{::content})}">
+<body>
+<div th:fragment="content" th:with="notFound=${status == 404}">
+    <header th:replace="~{shared/ui :: pageHeader(
+                'Error ' + ${status},
+                ${notFound} ? 'Page not found' : 'Something went wrong',
+                ${notFound} ? 'This page does not exist.' : 'The request could not be completed. Please try again.')}"></header>
+    <a th:href="@{/dashboard}" class="font-semibold text-brand-ink hover:underline">Back to Dashboard</a>
+</div>
+</body>
+</html>

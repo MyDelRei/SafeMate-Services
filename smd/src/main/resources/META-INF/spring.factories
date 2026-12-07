@@ -1,0 +1,5 @@
+# Startup check of the SMD config file (shared/config/RequiredSettings, CLAUDE.md §10)
+org.springframework.boot.EnvironmentPostProcessor=\
+com.aub.smd.shared.config.RequiredSettings
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+com.aub.smd.shared.config.MissingSettingsFailureAnalyzer

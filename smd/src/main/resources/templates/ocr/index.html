@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<!--/*
+  ML › OCR (CLAUDE.md §9, design: docs/design/ocr-page.png).
+  All user / OCR text is th:text (escaped). Never th:utext (§11.6).
+  Model: view (OcrResultView or null), sources, selectedSource, detail,
+         maxUploadBytes, maxUploadMb, uploadError / uploadErrorCode (flash).
+*/-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{shared/layout :: page('OCR', 'ocr', ~{::content})}">
+<body>
+<div th:fragment="content"
+     th:with="pill='inline-flex items-center whitespace-nowrap rounded-full border px-3 py-0.5 text-[13px] font-semibold',
+              safe='border-safe-line bg-safe-soft text-safe-ink',
+              warn='border-warn-line bg-warn-soft text-warn-ink',
+              danger='border-danger-line bg-danger-soft text-danger-ink',
+              neutral='border-line bg-white text-ink/70',
+              eyebrow='text-xs font-bold uppercase tracking-[0.14em] text-muted',
+              card='rounded-[18px] border border-line bg-white'">
+
+    <header th:replace="~{shared/ui :: pageHeader('ML · OCR', 'OCR test',
+            'Upload a screenshot, save it, send it to SML and review the extracted messages.')}"></header>
+
+    <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
+
+        <!-- ============ Upload ============ -->
+        <section th:class="${card} + ' p-8'">
+            <h2 class="text-xl font-bold">Upload image</h2>
+
+            <div th:if="${uploadError != null}" role="alert"
+                 class="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-ink">
+                <span th:class="${pill} + ' ' + ${danger} + ' bg-white'" th:text="${uploadErrorCode}">CODE</span>
+                <span th:text="${uploadError}">Message</span>
+            </div>
+
+            <form id="ocr-form" method="post" enctype="multipart/form-data" th:action="@{/ml/ocr}" class="mt-6">
+                <label id="ocr-drop" for="ocr-file"
+                       class="block cursor-pointer rounded-xl border-2 border-dashed border-brand/50 bg-brand-soft/50 px-6 py-8 text-center transition hover:bg-brand-soft">
+                    <span class="block font-semibold">Choose a screenshot or drop it here</span>
+                    <span class="mt-1 block text-sm text-muted"
+                          th:text="|PNG, JPEG or WEBP · max ${maxUploadMb} MB · min 200 px wide|">PNG, JPEG or WEBP</span>
+                </label>
+                <input id="ocr-file" name="file" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only">
+
+                <div id="ocr-preview" class="mt-4 hidden items-center gap-4 rounded-xl border border-line p-4">
+                    <img id="ocr-preview-img" alt="" class="h-14 w-14 shrink-0 rounded-lg bg-ink object-cover">
+                    <div class="min-w-0 flex-1">
+                        <div id="ocr-preview-name" class="truncate font-semibold"></div>
+                        <div id="ocr-preview-meta" class="text-sm text-muted"></div>
+                    </div>
+                    <button id="ocr-remove" type="button" class="rounded-lg px-3 py-2 text-sm font-medium text-ink/80 hover:bg-page">Remove</button>
+                </div>
+
+                <p id="ocr-client-error" role="alert" class="mt-3 hidden text-sm font-medium text-danger-ink"></p>
+
+                <div class="mt-6 flex flex-wrap items-end gap-x-6 gap-y-4">
+                    <label class="block">
+                        <span class="mb-2 block text-sm font-semibold">Source</span>
+                        <select name="source" class="h-11 w-48 rounded-lg border border-line bg-white px-3">
+                            <option th:each="s : ${sources}" th:value="${s}" th:text="${s}"
+                                    th:selected="${s == selectedSource}">web</option>
+                        </select>
+                    </label>
+                    <label class="flex h-11 cursor-pointer items-center gap-2">
+                        <input type="checkbox" name="detail" value="true" th:checked="${detail}"
+                               class="h-5 w-5 rounded border-line accent-brand">
+                        <span>Include debug detail</span>
+                    </label>
+                </div>
+
+                <button id="ocr-run" type="submit"
+                        class="mt-6 h-12 w-full rounded-xl bg-brand font-bold text-ink transition hover:brightness-95 disabled:cursor-wait disabled:opacity-60">
+                    Run OCR
+                </button>
+                <p class="mt-4 text-sm text-muted">The image is saved to SMD storage first, then sent to SML as base64.</p>
+            </form>
+        </section>
+
+        <!-- ============ Result: nothing selected ============ -->
+        <section th:if="${view == null}" th:class="${card} + ' p-8'">
+            <h2 class="text-xl font-bold">Result</h2>
+            <p class="mt-3 text-muted">Run OCR, or open a past upload from Global Report, to see the extracted messages here.</p>
+        </section>
+
+        <!-- ============ Result ============ -->
+        <section th:if="${view != null}" th:class="${card}" id="ocr-result"
+                 th:with="u=${view.upload()}, d=${view.data()}">
+
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-8 py-6">
+                <h2 class="text-xl font-bold">Result</h2>
+                <div class="flex flex-wrap items-center gap-3 text-sm text-muted">
+                    <span th:if="${view.isSuccess()}" th:class="${pill} + ' ' + ${safe}">Success</span>
+                    <span th:if="${view.isFailed()}" th:class="${pill} + ' ' + ${danger}" th:text="${u.errorCode}">CODE</span>
+                    <span th:if="${view.isPending()}" th:class="${pill} + ' ' + ${warn}">Pending</span>
+                    <span th:text="${view.metaLabel()}">1,503 ms · en · model</span>
+                </div>
+                <p class="w-full truncate text-sm text-muted" th:text="${view.fileLabel()}">file · PNG · 412 KB</p>
+            </div>
+
+            <!-- Failed -->
+            <div th:if="${view.isFailed()}" class="border-b border-line px-8 py-6">
+                <p th:class="${eyebrow}">Error</p>
+                <p class="mt-2 font-semibold text-danger-ink" th:text="${u.errorMessage}">message</p>
+            </div>
+
+            <!-- Pending (only if SMD stopped mid-flow) -->
+            <div th:if="${view.isPending()}" class="border-b border-line px-8 py-6 text-muted">
+                This upload never received an answer from SML.
+            </div>
+
+            <!-- Success but stored JSON unreadable -->
+            <div th:if="${view.isSuccess() and d == null}" class="border-b border-line px-8 py-6 text-muted">
+                The stored SML response could not be read. Use "View raw JSON".
+            </div>
+
+            <th:block th:if="${d != null}">
+                <!-- Signals -->
+                <div th:if="${d.signals() != null}" th:with="s=${d.signals()}" class="border-b border-line px-8 py-6">
+                    <p th:class="${eyebrow}">Signals</p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        <span th:class="${pill} + ' ' + (${s.unknownContact() == true} ? ${warn} : ${neutral})"
+                              th:text="${s.unknownContact() == true} ? 'Unknown contact' : 'Known contact'">Unknown contact</span>
+                        <span th:class="${pill} + ' ' + (${s.forwarded() == true} ? ${warn} : ${neutral})"
+                              th:text="${s.forwarded() == true} ? 'Forwarded' : 'Not forwarded'">Forwarded</span>
+                        <span th:class="${pill} + ' ' + (${s.hasAttachment() == true} ? ${danger} : ${neutral})"
+                              th:text="${s.hasAttachment() == true} ? 'Has attachment' : 'No attachment'">Has attachment</span>
+                        <span th:class="${pill} + ' ' + (${s.hasUrl() == true} ? ${warn} : ${neutral})"
+                              th:text="${s.hasUrl() == true} ? 'Has URL' : 'No URL'">No URL</span>
+                    </div>
+                </div>
+
+                <!-- Messages -->
+                <div class="border-b border-line">
+                    <p th:if="${d.messages() == null or d.messages().isEmpty()}" class="px-8 py-6 text-muted">No messages.</p>
+                    <div th:each="m : ${d.messages()}" class="flex items-start gap-4 border-b border-line px-8 py-4 last:border-b-0">
+                        <span class="w-24 shrink-0 pt-0.5">
+                            <span th:class="${pill} + ' ' + (${m.side() == 'incoming'} ? 'border-brand/40 bg-brand-soft text-brand-ink' : 'border-line bg-page text-ink/80')"
+                                  th:text="${m.side() == null} ? 'Unknown' : ${#strings.capitalize(m.side())}">Incoming</span>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p th:if="${m.quote() != null}" class="mb-1 truncate border-l-2 border-line pl-2 text-sm text-muted"
+                               th:text="${m.quote()}">quoted text</p>
+                            <!--/* No whitespace inside: pre-wrap would show the template's indentation. */-->
+                            <p class="whitespace-pre-wrap break-words text-[16px]"><span th:text="${m.text()}">message</span><span th:if="${m.forwarded() == true}" class="text-muted"> · forwarded</span></p>
+                        </div>
+                        <span class="shrink-0 pt-0.5 text-sm tabular-nums text-muted"
+                              th:text="${m.confidence() != null} ? ${#numbers.formatInteger(m.confidence() * 100, 1)} + '%' : ''">98%</span>
+                    </div>
+                </div>
+
+                <!-- URLs -->
+                <div th:if="${d.urls() != null and !d.urls().isEmpty()}" class="border-b border-line px-8 py-6">
+                    <p th:class="${eyebrow}">URLs</p>
+                    <ul class="mt-3 space-y-2">
+                        <li th:each="link : ${d.urls()}" class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span class="break-all font-mono text-[15px]" th:text="${link.url()}">https://…</span>
+                            <span class="text-sm text-muted" th:text="${link.domain()}">domain</span>
+                            <span th:if="${link.validTld() == false}" th:class="${pill} + ' ' + ${danger}">Invalid TLD</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Files -->
+                <div th:if="${d.files() != null and !d.files().isEmpty()}" class="border-b border-line px-8 py-6">
+                    <p th:class="${eyebrow}">Files</p>
+                    <ul class="mt-3 space-y-2">
+                        <li th:each="f : ${d.files()}" class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span class="break-all font-mono text-[15px]" th:text="${f.name()}">file.docx.z</span>
+                            <span th:if="${f.size() != null}" class="text-sm text-muted" th:text="${f.size()}">22.1 MB</span>
+                            <span th:if="${f.doubleExtension() == true}" th:class="${pill} + ' ' + ${danger}">Double extension</span>
+                            <span th:if="${f.nameTruncated() == true}" th:class="${pill} + ' ' + ${neutral}">Name truncated</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Text for model -->
+                <div class="border-b border-line px-8 py-6">
+                    <p th:class="${eyebrow}"
+                       th:text="'Text for model' + (${d.textForModelSource() != null} ? ' · ' + ${d.textForModelSource()} : '')">Text for model · incoming</p>
+                    <pre class="mt-3 whitespace-pre-wrap break-words rounded-xl bg-page p-4 font-mono text-sm"
+                         th:text="${#strings.isEmpty(d.textForModel())} ? '(empty)' : ${d.textForModel()}">text</pre>
+                </div>
+
+                <!-- Quality -->
+                <div th:if="${d.quality() != null}" th:with="q=${d.quality()}"
+                     class="grid grid-cols-2 gap-6 border-b border-line px-8 py-6 sm:grid-cols-4">
+                    <div>
+                        <p class="text-sm text-muted">Avg confidence</p>
+                        <p class="text-2xl font-bold tabular-nums"
+                           th:text="${q.avgConfidence() != null} ? ${#numbers.formatInteger(q.avgConfidence() * 100, 1)} + '%' : '–'">98%</p>
+                    </div>
+                    <div>
+                        <p class="text-sm text-muted">Dropped lines</p>
+                        <p class="text-2xl font-bold tabular-nums" th:text="${q.droppedLines() != null} ? ${q.droppedLines()} : '–'">6</p>
+                    </div>
+                    <div>
+                        <p class="text-sm text-muted">Truncated</p>
+                        <p class="text-2xl font-bold" th:text="${q.truncated() == true} ? 'Yes' : 'No'">Yes</p>
+                    </div>
+                    <div>
+                        <p class="text-sm text-muted">Upscaled</p>
+                        <p class="text-2xl font-bold" th:text="${q.upscaled() == true} ? 'Yes' : 'No'">No</p>
+                    </div>
+                </div>
+            </th:block>
+
+            <!-- Footer: ids and links -->
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-2 px-8 py-5 text-sm">
+                <span th:if="${u.smlRefId != null}" class="text-muted">ref_id <span class="font-mono" th:text="${u.smlRefId}">uuid</span></span>
+                <a th:if="${view.hasRawJson()}" th:href="@{/ml/ocr/{id}/raw(id=${u.id})}" target="_blank" rel="noopener"
+                   class="font-semibold text-brand-ink hover:underline">View raw JSON</a>
+                <a th:href="@{/ml/ocr/{id}/image(id=${u.id})}" target="_blank" rel="noopener"
+                   class="font-semibold text-brand-ink hover:underline">View image</a>
+            </div>
+        </section>
+    </div>
+
+    <!-- Past uploads moved to Global Report (server-side paging, filters, sorting). -->
+    <p class="mt-8 text-sm text-muted">All past uploads, with filters and paging:
+        <a th:href="@{/reports/ocr-uploads}" class="font-semibold text-brand-ink hover:underline">Global Report › OCR uploads</a></p>
+
+    <script th:inline="javascript">
+        (() => {
+            const maxBytes = /*[[${maxUploadBytes}]]*/ 10485760;
+            const maxMb = /*[[${maxUploadMb}]]*/ 10;
+            const $ = (id) => document.getElementById(id);
+            const input = $('ocr-file'), drop = $('ocr-drop'), form = $('ocr-form'), run = $('ocr-run');
+            const preview = $('ocr-preview'), img = $('ocr-preview-img'), nameEl = $('ocr-preview-name'),
+                  metaEl = $('ocr-preview-meta'), errEl = $('ocr-client-error');
+            let objectUrl = null;
+
+            const size = (b) => b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+            const showError = (msg) => { errEl.textContent = msg; errEl.classList.toggle('hidden', !msg); };
+
+            function show(file) {
+                showError('');
+                if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+                if (!file) { preview.classList.add('hidden'); preview.classList.remove('flex'); return; }
+                if (file.size > maxBytes) {
+                    input.value = '';
+                    show(null);
+                    showError('The file is larger than ' + maxMb + ' MB.');
+                    return;
+                }
+                const kind = (file.type.split('/')[1] || 'file').toUpperCase();
+                nameEl.textContent = file.name;
+                metaEl.textContent = kind + ' · ' + size(file.size);
+                objectUrl = URL.createObjectURL(file);
+                img.onload = () => { metaEl.textContent = kind + ' · ' + img.naturalWidth + ' × ' + img.naturalHeight + ' · ' + size(file.size); };
+                img.src = objectUrl;
+                preview.classList.remove('hidden');
+                preview.classList.add('flex');
+            }
+
+            input.addEventListener('change', () => show(input.files[0]));
+            $('ocr-remove').addEventListener('click', () => { input.value = ''; show(null); });
+
+            ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => {
+                e.preventDefault();
+                drop.classList.add('ring-2', 'ring-brand');
+            }));
+            ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('ring-2', 'ring-brand')));
+            drop.addEventListener('drop', (e) => {
+                e.preventDefault();
+                const file = e.dataTransfer.files[0];
+                if (!file) return;
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                input.files = dt.files;
+                show(file);
+            });
+
+            form.addEventListener('submit', (e) => {
+                if (!input.files.length) {
+                    e.preventDefault();
+                    showError('Choose an image first.');
+                    return;
+                }
+                run.disabled = true;
+                run.textContent = 'Running OCR…';
+            });
+            // Back button from the result page: re-enable the button.
+            window.addEventListener('pageshow', () => { run.disabled = false; run.textContent = 'Run OCR'; });
+        })();
+    </script>
+</div>
+</body>
+</html>
