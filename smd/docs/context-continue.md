@@ -52,10 +52,10 @@ If a request conflicts with these files, **stop and ask the owner**. Do not "fix
 - **Modules** (Spring Modulith): `shared`, `rest`, `storage`, `sml`, `ocr`, `report`, `auth`, `dashboard`, `scam`.
   Layout per module: `package-info.java` + only the needed folders of `api/ web/ service/ domain/ infra/ config/`.
   Other modules may import only `api/`, and only if listed in `allowedDependencies`. `ModularityTests` enforces it.
-- **Settings:** one `KEY=VALUE` file at `~/.safemate/smd.config` (or `SMD_CONFIG`). Spring, Docker Compose
-  (`--env-file`) and the shell all read the same file. `application.yml` has no secrets and no defaults for them.
+- **Settings:** one `KEY=VALUE` file at `~/.safemate/smd.config` (or `SMD_CONFIG`). Spring and the shell read it;
+  Docker mounts it read-only at `/config/smd.config` (root `compose.yml`, `deploy/qa/compose.yml`). `application.yml` has no secrets and no defaults for them.
   `shared/config/RequiredSettings` stops startup on a missing or empty key (Spring would otherwise bind the
-  literal `${KEY}`). The key list is in CLAUDE.md §10 only. The root `.gitignore` blocks `*.config` and `.env`.
+  literal `${KEY}`). The key list is in CLAUDE.md §10 only. The root `.gitignore` blocks `*.config` and `.env*`.
 - **Auth:** one role `ADMIN`; first admin created at startup from `SMD_ADMIN_*` only if missing; 5 failed
   logins → locked 15 min; one generic login error message; `SESSION` cookie HttpOnly + SameSite=Lax; CSRF on.
 - **OCR flow:** save the image first, row PENDING → call SML outside a transaction → row SUCCESS/FAILED.
@@ -74,7 +74,9 @@ If a request conflicts with these files, **stop and ask the owner**. Do not "fix
 - Live-tested: login, OCR upload through SML with token auth (uvicorn and Docker), Global Report paging.
 - Migrations applied: `V1` (ocr), `V2` (auth), `V3` (report). **Next free number: V4.**
 - First commit on `development`: "SMD test OCR and report" (smd/ + root `.gitignore`).
-  `SML/` is still untracked; it is a separate app with its own `SML/Claude.md` and its own `SML/.env`.
+  `SML/` is a separate app with its own `SML/Claude.md` and its own `~/.safemate/sml.config`.
+- 2026-12-08: Docker restructured: root `compose.yml` (dev), `deploy/qa/compose.yml` + `README.txt` (QA),
+  `db/init/` (roles/databases), SML migrations under Flyway (`SML/db/migration`, service `sml-migrate`).
 
 ---
 
@@ -82,7 +84,7 @@ If a request conflicts with these files, **stop and ask the owner**. Do not "fix
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)      # Gradle needs JDK 21
-docker compose --env-file ~/.safemate/smd.config up -d postgres
+(cd .. && docker compose up -d postgres)
 ./gradlew test                                        # must stay green, includes ModularityTests
 ./gradlew bootRun                                     # http://localhost:8080, log in with SMD_ADMIN_*
 ```
@@ -95,8 +97,7 @@ and that no `*.config` / `.env` file is staged.
 
 - Dashboard and ML → Scam Model are empty states on purpose; their content is not designed yet.
 - `bo_activity` grows with every request: add a retention job before production (e.g. keep 180 days).
-- Behind a reverse proxy: set `server.forward-headers-strategy`, or every logged IP is the proxy's.
-- SML still reads its own `SML/.env`; moving it to the same config approach was offered, not decided.
+- Behind a reverse proxy: set `server.forward-headers-strategy` (QA compose sets `native`).
 - Out of scope unless the owner asks (§2): more roles, user management, password reset, Khmer, icons,
   scam model logic, dataset labeling.
 

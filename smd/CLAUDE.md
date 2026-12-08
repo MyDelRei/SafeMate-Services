@@ -269,7 +269,8 @@ CREATE TABLE ocr_upload (
 );
 CREATE INDEX ix_ocr_upload_created ON ocr_upload (created_at DESC);
 ```
-Schema changes = new Flyway file (`V4__...`). Never edit an applied migration.
+Schema changes = new Flyway file (`V4__...`). **Never edit an already-applied migration**: Flyway's checksum
+check then stops startup on every machine that applied it. A change is always a new `V<n>__<what>.sql`.
 `V2__backoffice_auth.sql` (applied) adds the login tables: see §14.
 `V3__report.sql` (applied) adds the report catalog and `rpt_ocr_uploads`: see §15.
 
@@ -435,17 +436,23 @@ Every username, password and URL SMD uses lives in **one file**, never in the re
 | `SMD_STORAGE_ROOT`, `SMD_COOKIE_SECURE` | Upload folder; Secure cookie behind HTTPS |
 
 - SML's own settings (its database role, auth, OCR) are **not** here: they live in `~/.safemate/sml.config`
-  (SML/Claude.md §7), which the `sml` compose service loads with `env_file`.
-- Format `KEY=VALUE` so **one** file serves all three readers: Spring Boot (`spring.config.import`),
-  Docker Compose (`--env-file`) and the shell (`set -a; . ~/.safemate/smd.config; set +a`).
+  (SML/Claude.md §7).
+- Format `KEY=VALUE` (template: `smd/smd.config.example`), read by Spring Boot (`spring.config.import`) and the
+  shell (`set -a; . ~/.safemate/smd.config; set +a`). No `.env` files anywhere.
+- Docker (root `compose.yml` for dev, `deploy/qa/compose.yml` for QA): the file is mounted read-only at
+  `/config/smd.config` (`SMD_CONFIG`); `environment:` overrides `DB_URL`, `SML_BASE_URL`, `SMD_STORAGE_ROOT`
+  (QA also `SMD_COOKIE_SECURE=true`, `SERVER_FORWARD_HEADERS_STRATEGY=native`). The container runs as UID 1000.
+- `DB_PASSWORD` must equal `~/.safemate/secrets/smd_db_password`: `db/init/` creates role `sma` with it when the
+  Postgres volume is first created (deploy/qa/README.txt §1.3).
 - Another location: set `SMD_CONFIG=/path/to/file`. Environment variables with the same name override the file.
-- **Never committed**, not even as a template: it lives outside the repo, and the root `.gitignore` blocks `*.config` in every app
-  so a copy can never be added by mistake. The table above is the only list of keys. Keep it `chmod 600`.
+- **Never committed**: it lives outside the repo, and the root `.gitignore` blocks `*.config` in every app
+  so a copy can never be added by mistake. Only `smd.config.example` (keys + placeholders) is committed. Keep it `chmod 600`.
 - `application.yml` has **no** connection values or defaults, only non-secret tuning (timeouts, limits, rules).
 - Startup check (`shared/config/RequiredSettings`): a missing file, or a missing / empty key, stops the app with
   "SMD settings are missing or empty: <KEY>". Needed because Spring would otherwise bind the literal text `${KEY}`.
 - `ddl-auto: validate`: Flyway owns the schema.
-- Local DB: Docker container `sma-dev` (Postgres 17), database `sma`, user `sma`, port 5432 (`docker-compose.yml`).
+- Local DB: service `postgres` of the root `compose.yml` (Postgres 17, 127.0.0.1:5432), database `sma`, role `sma`
+  (owns only `sma`, not a superuser). Admin user: `postgres` (`~/.safemate/secrets/postgres_password`).
 - `storage/` is git-ignored.
 
 ---
@@ -488,10 +495,10 @@ Every username, password and URL SMD uses lives in **one file**, never in the re
 ```bash
 mkdir -p ~/.safemate && touch ~/.safemate/smd.config && chmod 600 ~/.safemate/smd.config
                               # once, then write every key of §10 into it (KEY=VALUE, plain text)
-docker compose --env-file ~/.safemate/smd.config up -d          # Postgres sma-dev (5432) + SML sml-dev (8000, CPU, weights from ../SML/models/ocr)
-                              # (stop a local uvicorn on 8000 first; or add `postgres` at the end to start only the DB)
+(cd .. && docker compose up -d postgres sml)   # root compose.yml: Postgres (5432) + SML (8000, CPU)
+                              # (stop a local uvicorn on 8000 first; `docker compose up -d` also starts smd on 8080)
 ./gradlew bootRun             # Flyway migrates on start
-./gradlew test                # contextLoads needs the sma-dev DB running
+./gradlew test                # contextLoads needs the dev Postgres running
 ```
 - Gradle needs **JDK 21**: `export JAVA_HOME=$(/usr/libexec/java_home -v 21)` if your default Java is older.
 - SML must be running at `SML_BASE_URL` (default `http://localhost:8000`).

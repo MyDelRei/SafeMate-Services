@@ -1,0 +1,144 @@
+# SafeMate-Services — QA server stack: Postgres 17 + SML (OCR API) + SMD (back office).
+# Install / update / backup / restore / rollback: deploy/qa/README.txt
+#
+#   docker compose -f deploy/qa/compose.yml up -d --build
+#
+# Only SMD is published, on 127.0.0.1:8080; `tailscale serve` puts HTTPS in front of it.
+# Postgres and SML have no host port: they are reached only inside the compose network.
+#
+# No .env files. Settings (on the server, user `deploy`, UID 1000):
+#   ~/.safemate/smd.config     → smd at /config/smd.config (read-only, SMD_CONFIG), chmod 600
+#   ~/.safemate/sml.config     → sml at /config/sml.config (read-only, SML_CONFIG), chmod 600
+#   ~/.safemate/secrets/*      → database passwords (chmod 600)
+#   ~/safemate/models/ocr      → OCR weights (read-only)
+# Every container runs as UID:GID 1000:1000, so these chmod 600 files are readable inside.
+#
+# Memory (server: 3.8 GB RAM + 2 GB swap): postgres 512m + sml 1500m + smd 1200m = 3212m while running.
+# sml-migrate (256m) only runs for a few seconds at start-up.
+
+name: safemate
+
+services:
+  postgres:
+    image: postgres:17
+    user: "1000:1000"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      # Subdirectory: initdb (as UID 1000) creates it itself inside the image's world-writable mount point.
+      PGDATA: /var/lib/postgresql/data/pgdata
+    secrets:
+      - postgres_password
+      - smd_db_password
+      - sml_db_password
+      - sml_owner_db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../../db/init:/docker-entrypoint-initdb.d:ro   # runs only when pgdata is empty
+    healthcheck:
+      # TCP, not the socket: during first-time init Postgres only listens on the socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    restart: unless-stopped
+
+  # One-shot: Flyway applies SML/db/migration to the sml database as sml_owner, then exits.
+  sml-migrate:
+    image: flyway/flyway:12-alpine
+    user: "1000:1000"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        export FLYWAY_PASSWORD="$$(cat /run/secrets/sml_owner_db_password)"
+        flyway -url="jdbc:postgresql://postgres:5432/sml" migrate
+    environment:
+      FLYWAY_USER: sml_owner
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_CONNECT_RETRIES: "10"
+      FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
+      REDGATE_DISABLE_TELEMETRY: "true"
+      JAVA_ARGS: "-Xmx128m"
+    secrets:
+      - sml_owner_db_password
+    volumes:
+      - ../../SML/db/migration:/flyway/sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    restart: "no"          # one-shot: must not be restarted after it exits 0
+
+  sml:
+    build: ../../SML
+    image: safemate-sml:qa
+    environment:
+      SML_CONFIG: /config/sml.config
+      SML_DB_HOST: postgres
+      SML_DB_PORT: "5432"
+      SML_BASE_URL: http://sml:8000
+      ANAKSOR_HOME: /models/ocr
+      OCR_DEVICE: cpu
+      OCR_ALLOW_DOWNLOAD: "false"
+    volumes:
+      - ${HOME}/.safemate/sml.config:/config/sml.config:ro
+      # SML_MODELS_DIR: only to test this file on another machine; the server uses the default.
+      - ${SML_MODELS_DIR:-${HOME}/safemate/models/ocr}:/models/ocr:ro
+    depends_on:
+      sml-migrate:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          memory: 1500m
+    restart: unless-stopped
+
+  smd:
+    build: ../../smd
+    image: safemate-smd:qa
+    environment:
+      SMD_CONFIG: /config/smd.config
+      DB_URL: jdbc:postgresql://postgres:5432/sma
+      SML_BASE_URL: http://sml:8000
+      SMD_STORAGE_ROOT: /data/uploads
+      # Behind `tailscale serve` (HTTPS): Secure session cookie, and trust the proxy's X-Forwarded-* headers.
+      SMD_COOKIE_SECURE: "true"
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx768m"
+    volumes:
+      - ${HOME}/.safemate/smd.config:/config/smd.config:ro
+      - smd-uploads:/data/uploads          # the image creates /data/uploads owned by 1000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sml:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    deploy:
+      resources:
+        limits:
+          memory: 1200m
+    restart: unless-stopped
+
+secrets:
+  postgres_password:
+    file: ${HOME}/.safemate/secrets/postgres_password
+  smd_db_password:
+    file: ${HOME}/.safemate/secrets/smd_db_password
+  sml_db_password:
+    file: ${HOME}/.safemate/secrets/sml_db_password
+  sml_owner_db_password:
+    file: ${HOME}/.safemate/secrets/sml_owner_db_password
+
+volumes:
+  pgdata:
+  smd-uploads:

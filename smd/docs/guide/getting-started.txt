@@ -46,21 +46,22 @@ Use another file:  SMD_CONFIG=/path/to/file ./gradlew bootRun
 3. START THE DATABASE (AND SML)
 -------------------------------
 
-From the smd folder:
+From the repo root (SafeMate-Services/, file compose.yml). Needs ~/.safemate/secrets/ first
+(deploy/qa/README.txt section 1.3; same files on your Mac):
 
-    docker compose --env-file ~/.safemate/smd.config up -d postgres     # Postgres only
-    docker compose --env-file ~/.safemate/smd.config up -d              # Postgres + SML (CPU)
+    docker compose up -d postgres            # Postgres only
+    docker compose up -d postgres sml        # Postgres + SML (CPU), then ./gradlew bootRun
+    docker compose up -d --build             # everything, SMD too (http://127.0.0.1:8080)
 
-  - Postgres: container sma-dev, database sma, port 5432
-  - SML: container sml-dev, http://localhost:8000 (stop a local uvicorn on 8000 first)
-  - Without --env-file you get: "required variable DB_PASSWORD is missing a value"
+  - Postgres: 127.0.0.1:5432, database sma, role sma
+  - SML: http://localhost:8000 (stop a local uvicorn on 8000 first)
 
 
 4. RUN AND TEST
 ---------------
 
     ./gradlew bootRun        app on http://localhost:8080 (Flyway migrates the DB on start)
-    ./gradlew test           all tests; needs the sma-dev DB running
+    ./gradlew test           all tests; needs the dev Postgres running
 
   Log in with the admin from your smd.config (SMD_ADMIN_USERNAME / SMD_ADMIN_PASSWORD). The admin is
   created on the first start only; changing the password in the file later does not change it.
@@ -79,7 +80,8 @@ From the smd folder:
     smd/
     |-- CLAUDE.md                     rules + decisions (keep it up to date)
     |-- build.gradle                  dependencies (ask before adding one)
-    |-- docker-compose.yml            Postgres + SML for local dev
+    |-- Dockerfile                    image for compose.yml / deploy/qa/compose.yml (repo root)
+    |-- smd.config.example            keys of ~/.safemate/smd.config (placeholders only)
     |-- docs/design/                  UI designs
     |-- docs/guide/                   these guides
     |-- src/main/java/com/aub/smd/<module>/   code, one folder per module (modular-guide.txt)
@@ -98,6 +100,7 @@ From the smd folder:
 
   - Put code in the right module and folder. Not sure? modular-guide.txt section 2.
   - Never commit passwords, tokens, URLs with credentials, or *.config files (git ignores *.config).
+  - Never edit an already-applied migration; a schema change is always a new V<n>__<what>.sql.
   - Never edit an applied migration; add the next V<n> file.
   - ./gradlew test must be green before you push (it also checks module boundaries).
   - Changed a rule, a module, a page, a table or a setting? Update CLAUDE.md in the same change.

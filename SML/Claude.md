@@ -106,9 +106,9 @@ SML/
 │   │   └── analyze/               # EMPTY until designed
 │   └── utils/
 │       └── image.py               # prepare_image(): decode, validate, rotate, upscale
-├── db/
-│   ├── 00_bootstrap.sql           # roles sml_owner / sml_app, databases sml + sml_test (superuser, once)
-│   └── migrations/001_auth.sql    # tables, seed role/permission, grants
+├── db/migration/                  # Flyway (service sml-migrate), run as sml_owner. NEVER edit an applied file.
+│   ├── V1__init.sql               # tables, seed role/permission, grants (was 001_auth.sql)
+│   └── V2__flyway_history.sql     # drops the old schema_migrations table, sml_app may read the Flyway history
 ├── models/ocr/<revision>/         # anaksor weights (not committed)
 ├── tests/
 │   ├── core/  utils/  ocr/  text_processing/  scripts/
@@ -119,14 +119,14 @@ SML/
 │   ├── eval_ocr.py                # OCR report → results/ocr_results.json
 │   ├── smoke_ocr.py               # quick one-image check
 │   ├── smoke_api.py               # login → OCR → session → logout against a running SML
-│   ├── db_setup.sh                # bootstrap + pending migrations (via docker exec)
 │   └── create_user.py             # add a user / reset a password (hash only)
 ├── results/                       # local outputs (contains real screenshot text — do not commit)
 ├── pyproject.toml                 # ruff config
 ├── requirements.txt               # runtime (pinned)
 └── requirements-dev.txt           # -r requirements.txt + pytest + ruff
 
-~/.safemate/sml.config             # ALL settings + secrets, outside the repo (§7). No .env / .env.example.
+~/.safemate/sml.config             # ALL settings + secrets, outside the repo (§7). Template: sml.config.example.
+                                   # Roles + databases: ../db/init/ (once, empty Postgres volume).
 ```
 
 ### Module rules
@@ -300,11 +300,14 @@ curl -s -X POST "http://127.0.0.1:8000/api/v1/ocr?detail=true" -H "Authorization
 ### The one config file: `~/.safemate/sml.config` (outside the repo)
 Every URL, username and password SML uses lives in **one file**, like SMD's `~/.safemate/smd.config`.
 - Another location: `SML_CONFIG=/path/to/file`. Environment variables with the same name override the file.
-- Read by the API (`get_settings()`), `scripts/` (db_setup.sh, create_user.py, smoke_api.py), pytest, and Docker
-  Compose (`env_file` of service `sml`, which overrides `SML_DB_HOST`, `OCR_DEVICE`, `ANAKSOR_HOME` and blanks `SML_PASSWORD`).
+- Read by the API (`get_settings()`), `scripts/` (create_user.py, smoke_api.py), pytest, and Docker: the root
+  `compose.yml` / `deploy/qa/compose.yml` mount it read-only at `/config/sml.config` (`SML_CONFIG`) and override
+  `SML_DB_HOST`, `SML_DB_PORT`, `SML_BASE_URL`, `ANAKSOR_HOME`, `OCR_DEVICE`. No `.env` files.
 - Format `KEY=value`, `#` comment lines (comments on their own line). `[dev]` marks development-only values.
   **Never committed** (root `.gitignore` blocks `*.config`, `.dockerignore` too). Keep it `chmod 600`.
 - Required: `SML_DB_PASSWORD` (startup fails without it). Everything else has the default shown.
+  It must equal `~/.safemate/secrets/sml_db_password`: `db/init/` creates role `sml_app` with it when the Postgres
+  volume is first created (deploy/qa/README.txt §1.3).
 
 ```
 # ---- SML API: base URL + service account (clients + scripts; the API stores only the hash) ----
@@ -312,7 +315,7 @@ SML_BASE_URL=http://localhost:8000
 SML_USERNAME=SMAML@svc.co
 SML_PASSWORD=<service account password>
 
-# ---- SML database (Postgres container sma-dev) ----
+# ---- SML database (service postgres of the root compose.yml) ----
 # [dev] localhost; Docker Compose: postgres
 SML_DB_HOST=localhost
 SML_DB_PORT=5432
@@ -325,10 +328,6 @@ SML_DB_POOL_MIN_SIZE=1
 SML_DB_POOL_MAX_SIZE=5
 SML_DB_CONNECT_TIMEOUT_S=10
 
-# ---- Postgres admin for scripts/db_setup.sh ([dev] only) ----
-PG_CONTAINER=sma-dev
-PG_ADMIN=sma
-
 # ---- Auth ----
 AUTH_IDLE_TIMEOUT_SECONDS=300                # session expires after 5 min without a request
 AUTH_MAX_FAILED_LOGINS=5
@@ -337,7 +336,7 @@ AUTH_LOCKOUT_MINUTES=15
 # ---- App + OCR ----
 APP_NAME=SML
 LOG_LEVEL=INFO
-# [dev] relative to SML/; Docker Compose: /app/models/ocr
+# [dev] relative to SML/; Docker Compose: /models/ocr
 ANAKSOR_HOME=./models/ocr
 # [dev] auto (MPS on a Mac); Docker Compose: cpu      (auto | cpu | cuda | mps)
 OCR_DEVICE=auto
@@ -365,11 +364,8 @@ Docker (CPU, Docker Desktop on Apple Silicon, linux/arm64): image **1.27 GB** (w
 OCR 1.2–5.4 s per image (`tg_message` 1.2 s, `scam1` 2.8 s, `tg_forwarded_file` 5.4 s); rejected-before-OCR errors ~5 ms.
 
 ```bash
-docker build -t safemate-sml:local .
-docker run --rm -p 8000:8000 --env-file ~/.safemate/sml.config -e SML_DB_HOST=host.docker.internal \
-  -e OCR_DEVICE=cpu -e ANAKSOR_HOME=/app/models/ocr -v "$PWD/models/ocr:/app/models/ocr:ro" safemate-sml:local
+cd .. && docker compose up -d --build postgres sml     # root compose.yml: Postgres + sml-migrate + SML
 curl -s localhost:8000/health
-# or, with the SMD database: cd ../smd && docker compose up -d   (service `sml`)
 ```
 
 ---
@@ -402,7 +398,7 @@ curl -s localhost:8000/health
 | `text_processing/` v1 | ✅ |
 | Tests | ✅ 311 passing · ⏳ `test3.png` test, 2 fixture images missing |
 | `GET /health` | ✅ |
-| **Docker** | ✅ Dockerfile, `.dockerignore`, compose service in `smd/docker-compose.yml` (§10) |
+| **Docker** | ✅ Dockerfile, `.dockerignore`, service `sml` in root `compose.yml` + `deploy/qa/compose.yml` (§10) |
 | Auth: tokens, sessions (5-min idle), roles/permissions, audit (§12) | ✅ |
 | Spring Boot side of auth (fetch token, re-login on `TOKEN_EXPIRED`) | ⬜ smd team |
 | Scam model | ⬜ not designed |
@@ -422,8 +418,9 @@ curl -s localhost:8000/health
 ## 10. Docker (✅ implemented)
 
 **Decided (team):** weights **mounted** read-only · torch/torchvision from the **CPU-only** index (same versions as
-`requirements.txt`) · `GET /health` added · SML runs as service `sml` in `smd/docker-compose.yml` · Python 3.13-slim ·
-1 uvicorn worker · non-root user (uid 10001) · no config file copied in (compose `env_file: ~/.safemate/sml.config`).
+`requirements.txt`) · `GET /health` added · SML runs as service `sml` in the root `compose.yml` (dev) and `deploy/qa/compose.yml` (QA) · Python 3.13-slim,
+multi-stage (venv) · 1 uvicorn worker · user UID:GID 1000:1000 · no config file copied in (mounted read-only at
+`/config/sml.config`) · weights mounted at `/models/ocr` · no Tesseract (OCR is anaksor) · migrations by `sml-migrate`.
 
 **Done-when checks (all passed):** `/api/v1/ocr` with the fixtures returns the same results as uvicorn; without the
 weights mount the container exits (code 3) with `WeightsError … downloads are off`; `HEALTHCHECK` → `healthy`;
@@ -517,20 +514,25 @@ The password is not in the repo: it is `SML_PASSWORD` in `~/.safemate/sml.config
 | `roles` · `permissions` · `role_permissions` | authorization: role → permission codes (`ocr:run`) |
 | `sessions` | one row per token: `token_hash`, `created_at`, `last_activity_at`, `idle_timeout_seconds`, `request_count`, `revoked_at` + `revoke_reason` (`logout` · `idle_timeout` · `user_disabled` · `password_reset`), `client_ip`, `user_agent` |
 | `auth_events` | audit: `login_success` · `login_failed` · `login_locked` · `logout` · `session_expired` · `access_denied`, with `ref_id`, `user_id`, `session_id`, short `detail` code. Never passwords or tokens. |
-| `schema_migrations` | applied migration versions; the app refuses to start unless `001` is applied |
+| `flyway_schema_history` | Flyway's applied versions; the app refuses to start unless `REQUIRED_MIGRATION` (`app/core/db.py`) is applied |
 
-Roles: `sml_owner` (NOLOGIN, owns everything, migrations) and `sml_app` (the API: SELECT/INSERT/UPDATE only,
-no DDL, no DELETE). `sml_test` has the same schema; there `sml_app` may also DELETE (test cleanup).
+Roles (created by `../db/init/`): `sml_owner` (LOGIN, owns the databases and every table; used only by Flyway /
+`sml-migrate`) and `sml_app` (the API: SELECT/INSERT/UPDATE only, no DDL, no DELETE, no access to `sma`).
+`sml_test` (dev compose only) has the same schema; there `sml_app` may also DELETE (test cleanup).
+
+**Migrations:** Flyway files in `db/migration/V<n>__<what>.sql`. **Never edit an already-applied migration**:
+a schema change is always a new file. Raise `REQUIRED_MIGRATION` when the code needs the new version.
+Databases created before Flyway were baselined at V1 (`flyway baseline -baselineVersion=1`).
 
 ### Setup (once per machine)
 ```bash
 # 1. write ~/.safemate/sml.config (§7), chmod 600; pick SML_DB_PASSWORD and SML_PASSWORD
-# 2. Postgres from smd/docker-compose.yml must be running (container sma-dev)
-scripts/db_setup.sh                  # roles, sml + sml_test, migrations; sets sml_app's password (re-runnable)
+# 2. ~/.safemate/secrets/* (deploy/qa/README.txt §1.3), then from the repo root:
+docker compose up -d postgres sml-migrate   # roles + sml/sml_test (first time), Flyway migrations
 python scripts/create_user.py        # SML_USERNAME / SML_PASSWORD from the config → users (hash only)
 python scripts/smoke_api.py          # check: login → OCR → session → logout
 ```
-Docker (`smd/docker-compose.yml`, service `sml`): loads `~/.safemate/sml.config` with `env_file` and connects to
+Docker (root `compose.yml`, service `sml`): mounts `~/.safemate/sml.config` read-only and connects to
 `postgres:5432`. Missing password / unreachable DB / unapplied migration → startup fails.
 Verified 2026-12-07 in Docker: 401 without token, login, OCR 200, `TOKEN_EXPIRED` after 301 s idle, logout, `healthy`,
 wrong DB password → `RuntimeError: database not reachable (PoolTimeout)` + exit (password not printed).

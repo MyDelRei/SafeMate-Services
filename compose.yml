@@ -1,0 +1,126 @@
+# SafeMate-Services — DEV stack for this Mac: Postgres 17 + SML (OCR API) + SMD (back office).
+# QA server: deploy/qa/compose.yml (same pattern, only SMD published).
+#
+#   docker compose up -d --build                 everything
+#   docker compose up -d postgres sml            DB + SML only, then `cd smd && ./gradlew bootRun`
+#   docker compose logs -f smd | docker compose ps | docker compose down   (down -v deletes the dev DB!)
+#
+# No .env files. Settings:
+#   ~/.safemate/smd.config  → smd at /config/smd.config (read-only, SMD_CONFIG)
+#   ~/.safemate/sml.config  → sml at /config/sml.config (read-only, SML_CONFIG)
+#   ~/.safemate/secrets/*   → database passwords (chmod 600), see deploy/qa/README.txt §1
+# `environment:` below overrides only the container-only values (hosts, paths); everything else comes
+# from the config files. Ports are published on 127.0.0.1 only, for debugging (psql, curl, bootRun).
+# All containers run as UID:GID 1000:1000.
+
+name: safemate-dev
+
+services:
+  postgres:
+    image: postgres:17
+    user: "1000:1000"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      # Subdirectory: initdb (as UID 1000) creates it itself inside the image's world-writable mount point.
+      PGDATA: /var/lib/postgresql/data/pgdata
+      SML_CREATE_TEST_DB: "true"          # dev only: sml_test for pytest
+    secrets:
+      - postgres_password
+      - smd_db_password
+      - sml_db_password
+      - sml_owner_db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro      # runs only when pgdata is empty
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # TCP, not the socket: during first-time init Postgres only listens on the socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # One-shot: Flyway applies SML/db/migration to sml (and sml_test in dev), as sml_owner, then exits.
+  sml-migrate:
+    image: flyway/flyway:12-alpine
+    user: "1000:1000"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        export FLYWAY_PASSWORD="$$(cat /run/secrets/sml_owner_db_password)"
+        for db in $$SML_MIGRATE_DBS; do
+          echo "sml-migrate: $$db"
+          flyway -url="jdbc:postgresql://postgres:5432/$$db" migrate
+        done
+    environment:
+      SML_MIGRATE_DBS: "sml sml_test"
+      FLYWAY_USER: sml_owner
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_CONNECT_RETRIES: "10"
+      FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
+      REDGATE_DISABLE_TELEMETRY: "true"
+    secrets:
+      - sml_owner_db_password
+    volumes:
+      - ./SML/db/migration:/flyway/sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  sml:
+    build: ./SML
+    image: safemate-sml:dev
+    environment:
+      SML_CONFIG: /config/sml.config
+      SML_DB_HOST: postgres
+      SML_DB_PORT: "5432"
+      SML_BASE_URL: http://sml:8000
+      ANAKSOR_HOME: /models/ocr
+      OCR_DEVICE: cpu                     # no MPS/GPU inside Docker on a Mac
+    volumes:
+      - ${HOME}/.safemate/sml.config:/config/sml.config:ro
+      - ./SML/models/ocr:/models/ocr:ro   # weights are not in git or the image
+    depends_on:
+      sml-migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  smd:
+    build: ./smd
+    image: safemate-smd:dev
+    environment:
+      SMD_CONFIG: /config/smd.config
+      DB_URL: jdbc:postgresql://postgres:5432/sma
+      SML_BASE_URL: http://sml:8000
+      SMD_STORAGE_ROOT: /data/uploads
+    volumes:
+      - ${HOME}/.safemate/smd.config:/config/smd.config:ro
+      # Same folder as `./gradlew bootRun` (SMD_STORAGE_ROOT=./storage/uploads), so uploads show in both.
+      - ./smd/storage/uploads:/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sml:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+secrets:
+  postgres_password:
+    file: ${HOME}/.safemate/secrets/postgres_password
+  smd_db_password:
+    file: ${HOME}/.safemate/secrets/smd_db_password
+  sml_db_password:
+    file: ${HOME}/.safemate/secrets/sml_db_password
+  sml_owner_db_password:
+    file: ${HOME}/.safemate/secrets/sml_owner_db_password
+
+volumes:
+  pgdata:

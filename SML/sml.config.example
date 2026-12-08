@@ -1,0 +1,45 @@
+# SML settings. Copy to ~/.safemate/sml.config, fill in, chmod 600. Never commit the real file.
+# Format: KEY=value, no spaces around '=', no quotes, comments on their own line. Keys: SML/Claude.md §7.
+# Environment variables override this file. In Docker, compose overrides SML_DB_HOST, SML_DB_PORT,
+# SML_BASE_URL, ANAKSOR_HOME, OCR_DEVICE, so the values below are the ones for uvicorn/pytest on your machine.
+
+# ---- SML API: base URL + service account (clients + scripts; the API stores only a scrypt hash) ----
+SML_BASE_URL=http://localhost:8000
+SML_USERNAME=<service-account>
+SML_PASSWORD=<change-me>
+
+# ---- SML database (role sml_app, database sml) ----
+SML_DB_HOST=localhost
+SML_DB_PORT=5432
+SML_DB_NAME=sml
+# pytest only (must end with _test; created by the dev compose only)
+SML_DB_TEST_NAME=sml_test
+SML_DB_USER=sml_app
+# REQUIRED. Must equal ~/.safemate/secrets/sml_db_password (used once, when the DB volume is created)
+SML_DB_PASSWORD=<change-me>
+SML_DB_POOL_MIN_SIZE=1
+SML_DB_POOL_MAX_SIZE=5
+SML_DB_CONNECT_TIMEOUT_S=10
+
+# ---- Auth ----
+AUTH_IDLE_TIMEOUT_SECONDS=300
+AUTH_MAX_FAILED_LOGINS=5
+AUTH_LOCKOUT_MINUTES=15
+
+# ---- App + OCR ----
+APP_NAME=SML
+LOG_LEVEL=INFO
+# relative to SML/
+ANAKSOR_HOME=./models/ocr
+# auto | cpu | cuda | mps
+OCR_DEVICE=auto
+OCR_ALLOW_DOWNLOAD=false
+OCR_MIN_REC_SCORE=0.5
+
+# ---- Image limits ----
+MAX_IMAGE_MB=10
+MAX_IMAGE_PIXELS=50000000
+MIN_IMAGE_WIDTH=200
+UPSCALE_BELOW_WIDTH=600
+# scripts/eval_ocr.py only
+LOW_CONFIDENCE=0.80

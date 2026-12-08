@@ -1,12 +1,6 @@
--- 001_auth: authentication + authorization + sessions (Claude.md §12).
--- Run by scripts/db_setup.sh as a superuser in one transaction; objects are owned by sml_owner.
-
-SET ROLE sml_owner;
-
-CREATE TABLE schema_migrations (
-    version     text        PRIMARY KEY,
-    applied_at  timestamptz NOT NULL DEFAULT now()
-);
+-- V1 (was 001_auth.sql): authentication + authorization + sessions (Claude.md §12).
+-- Applied by Flyway (service sml-migrate) as sml_owner, so every object is owned by sml_owner.
+-- NEVER edit this file once applied: a change is a new V<n>__<what>.sql file.
 
 -- ---------- authorization: role → permissions ----------
 
@@ -97,10 +91,6 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.name = 'service' AND p.cod
 -- ---------- privileges for the API role ----------
 
 GRANT USAGE ON SCHEMA public TO sml_app;
-GRANT SELECT ON schema_migrations, roles, permissions, role_permissions TO sml_app;
+GRANT SELECT ON roles, permissions, role_permissions TO sml_app;
 GRANT SELECT, INSERT, UPDATE ON users, sessions TO sml_app;
 GRANT SELECT, INSERT ON auth_events TO sml_app;
-
-INSERT INTO schema_migrations (version) VALUES ('001');
-
-RESET ROLE;

@@ -1,0 +1,23 @@
+# Only gradlew, gradle/, build scripts and src/ are needed to build the image (Dockerfile).
+
+# Secrets: settings come from the mounted smd.config, never baked in
+.env*
+*.config
+*.config.example
+
+# VCS, build output, local only
+.git/
+.gitignore
+.gitattributes
+.gradle/
+build/
+bin/
+out/
+storage/
+docs/
+src/test/
+.idea/
+.vscode/
+*.md
+Dockerfile
+.dockerignore

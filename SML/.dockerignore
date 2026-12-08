@@ -1,28 +1,31 @@
-# Only requirements.txt and app/ are needed to build the image (Claude.md §10).
+# Only requirements.txt, app/ and scripts/create_user.py are needed to build the image (Claude.md §10).
 
-# Secrets: settings come from ~/.safemate/sml.config via env_file, never baked in
-.env
-.env.*
+# Secrets: settings come from the mounted sml.config, never baked in
+.env*
 *.config
+*.config.example
 
 # OCR weights are mounted read-only at run time, not copied
 models/
 
-# Local / dev only
+# Migrations are applied by the sml-migrate service (Flyway), not by the API image
+db/
+
+# VCS, local / dev only, test data
+.git/
+.gitignore
 .venv/
 venv/
 results/
 tests/
 notebooks/
 scripts/
+!scripts/create_user.py
 **/__pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
-.git/
-.gitignore
 *.md
-guide.txt
 Dockerfile
 .dockerignore

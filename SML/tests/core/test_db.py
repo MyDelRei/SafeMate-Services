@@ -30,8 +30,8 @@ def test_unreachable_database_hides_credentials() -> None:
 
 def test_not_migrated_database() -> None:
     require_test_db()
-    with pytest.raises(RuntimeError, match="migration 001 not applied"):
-        create_pool(test_settings(), "postgres")  # reachable, no schema_migrations
+    with pytest.raises(RuntimeError, match="migration V2 not applied"):
+        create_pool(test_settings(), "postgres")  # reachable, no flyway_schema_history
 
 
 def test_test_database_ok() -> None:

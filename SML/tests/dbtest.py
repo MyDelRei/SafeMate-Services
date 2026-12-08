@@ -38,9 +38,9 @@ def require_test_db() -> str:
     url = conninfo(s, s.sml_db_test_name)
     try:
         with psycopg.connect(url, connect_timeout=3) as conn:
-            conn.execute("SELECT 1 FROM schema_migrations")
+            conn.execute("SELECT 1 FROM flyway_schema_history")
     except psycopg.Error:
-        pytest.skip("test database not reachable / not migrated (scripts/db_setup.sh)")
+        pytest.skip("test database not reachable / not migrated (docker compose up sml-migrate)")
     return url
 
 

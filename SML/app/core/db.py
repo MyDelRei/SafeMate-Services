@@ -10,7 +10,9 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 from app.core.config import Settings, config_file
 
-REQUIRED_MIGRATION = "001"
+# Flyway version (SML/db/migration/V<n>__*.sql) that this code needs. Raise it with every new migration
+# the code depends on.
+REQUIRED_MIGRATION = "2"
 
 
 def conninfo(settings: Settings, dbname: str | None = None) -> str:
@@ -40,9 +42,11 @@ def create_pool(settings: Settings, dbname: str | None = None) -> ConnectionPool
     try:
         pool.open(wait=True, timeout=settings.sml_db_connect_timeout_s)
         with pool.connection() as conn:
-            row = conn.execute("SELECT to_regclass('public.schema_migrations') IS NOT NULL").fetchone()
+            row = conn.execute("SELECT to_regclass('public.flyway_schema_history') IS NOT NULL").fetchone()
             migrated = bool(row and row[0]) and (
-                conn.execute("SELECT 1 FROM schema_migrations WHERE version = %s", (REQUIRED_MIGRATION,)).fetchone()
+                conn.execute(
+                    "SELECT 1 FROM flyway_schema_history WHERE version = %s AND success", (REQUIRED_MIGRATION,)
+                ).fetchone()
                 is not None
             )
     except (psycopg.Error, PoolTimeout) as exc:
@@ -51,7 +55,7 @@ def create_pool(settings: Settings, dbname: str | None = None) -> ConnectionPool
         raise RuntimeError(f"database not reachable ({type(exc).__name__})") from None
     if not migrated:
         pool.close()
-        raise RuntimeError(f"database migration {REQUIRED_MIGRATION} not applied: run scripts/db_setup.sh")
+        raise RuntimeError(f"database migration V{REQUIRED_MIGRATION} not applied: run the sml-migrate service")
     return pool
 
 

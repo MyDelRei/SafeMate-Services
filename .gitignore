@@ -65,13 +65,14 @@ dist/
 # Secrets, model weights, private outputs
 # =====================================================================
 
-# Secrets (ALL apps): never commit .env or *.config, keep .env.example
-# Settings live outside the repo: ~/.safemate/smd.config (smd/CLAUDE.md §10)
-#                                 ~/.safemate/sml.config (SML/Claude.md §7)
-.env
-.env.*
+# Secrets (ALL apps): no .env files at all; settings live outside the repo:
+#   ~/.safemate/smd.config (smd/CLAUDE.md §10), ~/.safemate/sml.config (SML/Claude.md §7),
+#   ~/.safemate/secrets/* (DB passwords, deploy/qa/README.txt). Only *.config.example is committed.
+.env*
 !.env.example
 *.config
+!*.config.example
+secrets/
 
 # Keys / certificates / keystores
 *.pem

@@ -1,0 +1,23 @@
+# SMD settings. Copy to ~/.safemate/smd.config, fill in, chmod 600. Never commit the real file.
+# Format: KEY=VALUE, no spaces around '=', no quotes, comments on their own line. Keys: smd/CLAUDE.md §10.
+# In Docker, compose overrides DB_URL, SML_BASE_URL, SMD_STORAGE_ROOT (and in QA SMD_COOKIE_SECURE),
+# so the values below are the ones for `./gradlew bootRun` on your machine.
+
+# ---- SMD database (role sma, database sma) ----
+DB_URL=jdbc:postgresql://localhost:5432/sma
+DB_USER=sma
+# Must equal ~/.safemate/secrets/smd_db_password (used once, when the DB volume is created)
+DB_PASSWORD=<change-me>
+
+# ---- Back office admin (created on first start only, stored BCrypt-hashed) ----
+SMD_ADMIN_USERNAME=<admin-username>
+SMD_ADMIN_PASSWORD=<change-me>
+
+# ---- SML API service account (same values as SML_USERNAME / SML_PASSWORD in sml.config) ----
+SML_BASE_URL=http://localhost:8000
+SML_USERNAME=<service-account>
+SML_PASSWORD=<change-me>
+
+# ---- Local paths and web ----
+SMD_STORAGE_ROOT=./storage/uploads
+SMD_COOKIE_SECURE=false
