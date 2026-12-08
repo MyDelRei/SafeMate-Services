@@ -32,6 +32,7 @@ services:
       - smd_db_password
       - sml_db_password
       - sml_owner_db_password
+      - qa_writer_password      # role qa_writer (db/init/02-qa-writer.sh)
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../../db/init:/docker-entrypoint-initdb.d:ro   # runs only when pgdata is empty
@@ -138,6 +139,8 @@ secrets:
     file: ${HOME}/.safemate/secrets/sml_db_password
   sml_owner_db_password:
     file: ${HOME}/.safemate/secrets/sml_owner_db_password
+  qa_writer_password:
+    file: ${HOME}/.safemate/secrets/qa_writer_password
 
 volumes:
   pgdata:

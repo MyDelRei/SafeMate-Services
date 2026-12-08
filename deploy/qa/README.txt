@@ -36,7 +36,9 @@ Memory limits (3.8 GB RAM + 2 GB swap): postgres 512m, sml 1500m, smd 1200m (hea
       smd_db_password          MUST EQUAL DB_PASSWORD      in ~/.safemate/smd.config  (role sma)
       sml_db_password          MUST EQUAL SML_DB_PASSWORD  in ~/.safemate/sml.config  (role sml_app)
       sml_owner_db_password    role sml_owner, used only by sml-migrate. Generate it.
-    Generate:  openssl rand -base64 33 | tr -d '/+=\n' > postgres_password   (same for sml_owner_db_password)
+      qa_writer_password       role qa_writer, the QA team's test-data login (section 8). Generate it.
+    Generate:  openssl rand -base64 33 | tr -d '/+=\n' > postgres_password   (same for sml_owner_db_password,
+               qa_writer_password)
     Copy:      grep '^DB_PASSWORD=' ~/.safemate/smd.config | cut -d= -f2- | tr -d '\n' > smd_db_password
                grep '^SML_DB_PASSWORD=' ~/.safemate/sml.config | cut -d= -f2- | tr -d '\n' > sml_db_password
     chmod 600 ~/.safemate/secrets/*
@@ -54,6 +56,8 @@ Memory limits (3.8 GB RAM + 2 GB swap): postgres 512m, sml 1500m, smd 1200m (hea
 1.5 Start
     dcqa up -d --build --wait
     dcqa ps                       postgres/sml/smd "healthy", sml-migrate "Exited (0)"
+    dcqa exec -T postgres bash /docker-entrypoint-initdb.d/02-qa-writer.sh
+                                  once now that Flyway created its history tables (section 8)
 
 1.6 SML service account (once; SMD logs in to SML with it). Uses SML_USERNAME / SML_PASSWORD from sml.config:
     dcqa run --rm --no-deps sml python scripts/create_user.py
@@ -126,6 +130,8 @@ Restore one database (example: sma, from 2026-12-08). Stops the app using it fir
       sh -c 'rm -rf /data/* && tar xzf /backup/smd-uploads.tar.gz -C /data && chown -R 1000:1000 /data'
     dcqa up -d --wait
 
+  After any database restore: re-run the qa_writer grants (section 8).
+
   Everything from zero (new server / lost volume): first install (section 1, without 1.6), then restore
   both databases and the uploads as above. Restore the database dumps BEFORE the first `up` of sml/smd, or
   drop and re-create the databases as shown.
@@ -161,9 +167,38 @@ Never `docker volume prune` or `dcqa down -v`: that deletes the database and the
     dcqa exec postgres psql -U postgres -d sma        (or -d sml)
 
 
+8. TEAM DB ACCESS
+-----------------
+Role qa_writer: the QA team edits test data in sma and sml. Password: ~/.safemate/secrets/qa_writer_password
+(chmod 600; never paste it in chat, tickets or the command line). Script: db/init/02-qa-writer.sh (idempotent).
+
+  May:      CONNECT to sma and sml; SELECT, INSERT, UPDATE, DELETE on every table; USAGE, SELECT on every
+            sequence (inserts with serial/identity IDs work). Tables/sequences that Flyway creates later
+            (owners sma and sml_owner) get the same rights automatically (default privileges).
+            flyway_schema_history: SELECT only.
+  May not:  CREATE / ALTER / DROP / TRUNCATE anything, temp tables, write flyway_schema_history.
+            Not superuser, no CREATEDB, no CREATEROLE.
+
+  Connect (Postgres has no host port):
+    dcqa exec postgres psql -h 127.0.0.1 -U qa_writer -d sma        (or -d sml; asks for the password)
+
+  Re-run the script (as admin, safe at any time) after:
+    - the first `dcqa up` of a new install (Flyway creates flyway_schema_history after db/init has run,
+      and default privileges would otherwise give qa_writer write access to it)
+    - a database restore (section 4)
+    - changing the password: write the new one to the secret file first, then `dcqa up -d` (re-mounts it)
+        dcqa exec -T postgres bash /docker-entrypoint-initdb.d/02-qa-writer.sh
+
+  Check:   dcqa exec postgres psql -U postgres -d sma -c '\dp flyway_schema_history'
+           → qa_writer=r only.
+  Remove:  dcqa exec postgres psql -U postgres -d sma -c 'DROP OWNED BY qa_writer'   (same for -d sml), then
+           dcqa exec postgres psql -U postgres -c 'DROP ROLE qa_writer'; delete the secret line in compose.yml.
+
+
 RULES
 -----
 - No .env files. Settings: ~/.safemate/*.config; DB passwords: ~/.safemate/secrets/*; both chmod 600.
 - Never edit an already-applied migration (smd/src/main/resources/db/migration, SML/db/migration).
   A schema change is always a new V<n>__<what>.sql file.
 - Each app's role owns only its own database (sma → sma, sml_owner → sml; sml_app has table rights only).
+- People never use the app roles: the QA team uses qa_writer (section 8), data only, no DDL.
