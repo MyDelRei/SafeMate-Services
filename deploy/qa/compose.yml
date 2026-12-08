@@ -36,7 +36,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../../db/init:/docker-entrypoint-initdb.d:ro   # runs only when pgdata is empty
-    port: 5432:5432
+    ports:
+      - "127.0.0.1:5432:5432"
     healthcheck:
       # TCP, not the socket: during first-time init Postgres only listens on the socket.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
