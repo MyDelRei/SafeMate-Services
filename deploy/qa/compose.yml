@@ -147,3 +147,5 @@ secrets:
 volumes:
   pgdata:
   smd-uploads:
+
+  
